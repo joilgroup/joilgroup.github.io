@@ -11,6 +11,23 @@
   function sheetOf(X, rows, widths) { var ws = X.utils.aoa_to_sheet(rows, { cellDates: true }); ws['!cols'] = widths.map(function (w) { return { wch: w }; }); return ws; }
   function save(X, wb, name) { var data = X.write(wb, { bookType: 'xlsx', type: 'array', cellDates: true }); H.saveBlob(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name); }
   function mm(ym) { return Number(String(ym).slice(5, 7)); }
+  /* 서식(음영·테두리·글꼴)은 SheetJS 무료판이 못 써서 같은 계열 xlsx-js-style 로 (window.XLSX 를 바꿔도 다른 엑셀 기능은 그대로 동작) */
+  var styled = null;
+  function loadStyled() {
+    if (window.XLSX && window.XLSX.__styled) return Promise.resolve(window.XLSX);
+    return styled || (styled = new Promise(function (res, rej) {
+      var sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
+      sc.onload = function () { window.XLSX.__styled = 1; res(window.XLSX); };
+      sc.onerror = function () { styled = null; rej(new Error('엑셀 기능을 불러오지 못했어요. 인터넷 연결을 확인하세요.')); };
+      document.head.appendChild(sc);
+    }));
+  }
+  var LINE = { style: 'thin', color: { rgb: 'BFBFBF' } }, BOX = { top: LINE, bottom: LINE, left: LINE, right: LINE };
+  function sty(o) { return Object.assign({ font: { name: '맑은 고딕', sz: o && o.sz || 10, bold: !!(o && o.b) }, alignment: { horizontal: o && o.h || 'center', vertical: 'center', wrapText: !!(o && o.wrap) } }, o && o.box ? { border: BOX } : {}, o && o.fill ? { fill: { patternType: 'solid', fgColor: { rgb: o.fill } } } : {}); }
+  /** 범위(0부터 r1,c1~r2,c2)에 서식 — 빈 칸도 만들어서 테두리가 보이게 */
+  function paint(X, ws, r1, c1, r2, c2, o) {
+    for (var r = r1; r <= r2; r++) for (var c = c1; c <= c2; c++) { var a = X.utils.encode_cell({ r: r, c: c }), cell = ws[a] || (ws[a] = { t: 'z' }); cell.s = sty(typeof o === 'function' ? o(r, c, cell) : o); }
+  }
 
   /** 동방 마감: x = { ym, price, calc(전체 탭) } */
   function dongbang(x) {
@@ -22,7 +39,8 @@
         var odd = s.rows.filter(function (o) { var b = H.dispOrderB(o); return H.dispPkg(o.d.bundle) || b !== Math.round(b); });
         var pk = odd.reduce(function (a, o) { return a + H.dispPkg(o.d.bundle); }, 0), dec = odd.reduce(function (a, o) { return a + (H.dispPkg(o.d.bundle) ? 0 : H.dispNum(o.d.bundle)); }, 0);
         var ob = Math.ceil(dec + Math.ceil(pk / H.PKG_PER_BUNDLE) - 1e-9);
-        if (odd.length && !r.ret) memo.push(r.date.slice(5).replace('-', '/') + ' ' + s.fc + ': ' + odd.map(function (o) { return String(o.d.bundle).trim(); }).join(' + ') + ' → ' + ob + '번들 (같은 착지 합산 올림' + (pk ? ', 24패키지 = 1번들' : '') + ')');
+        var plain = odd.length === 1 && !dec && pk > 0 && pk <= H.PKG_PER_BUNDLE; // 오더 하나가 24패키지 이하 → 1번들은 당연해서 메모 안 함
+        if (odd.length && !r.ret && !plain) memo.push(r.date.slice(5).replace('-', '/') + ' ' + s.fc + ': ' + odd.map(function (o) { return String(o.d.bundle).trim(); }).join(' + ') + ' → ' + ob + '번들 (같은 착지 합산 올림' + (pk ? ', 24패키지 = 1번들' : '') + ')');
         s.rows.forEach(function (o) {
           var isOdd = odd.indexOf(o) !== -1, b = r.ret ? 0 : !isOdd ? H.dispOrderB(o) : (o === odd[0] ? ob : 0), why = r.ret ? '회차' : r.rv != null ? '매출 직접 고침' : '';
           lines.push({ kind: kind, from: o.d.from, date: r.date, fc: o.d.fc, b: b, kg: r.ret ? 0 : H.dispNum(o.d.kg), t: r.t, why: why, amt: r.rv != null ? (first ? r.rv : 0) : null });
@@ -50,14 +68,26 @@
       side.push([p[0], p[1], fx('SUMIFS($F$3:$F$' + last + ',$B$3:$B$' + last + ',O' + r + ',$C$3:$C$' + last + ',P' + r + ',$N$3:$N$' + last + ',"")', '#,##0'), fx('Q' + r + '*$O$4', '#,##0')]);
     });
     var rDir = sr0 + side.length; side.push(['직접 고침', '협의·실비', fx('SUMIFS($F$3:$F$' + last + ',$N$3:$N$' + last + ',"매출 직접 고침")', '#,##0'), fx('SUMIFS($M$3:$M$' + last + ',$N$3:$N$' + last + ',"매출 직접 고침")', '#,##0')]);
-    var rSum = sr0 + side.length; side.push(['합계', null, fx('SUM(Q' + (sr0 + 5) + ':Q' + rDir + ')', '#,##0'), fx('SUM(R' + (sr0 + 5) + ':R' + rDir + ')', '#,##0')]);
-    side.push(['금액 확인', null, null, fx('SUBTOTAL(9,M3:M99999)-R' + rSum, '#,##0'), '0이면 맞음']);
-    side.push([], ['■ 메모'], ['번들: 일반 번들은 오더 그대로 · 같은 착지의 패키지·소수점 오더만 합쳐서 올림해 첫 줄에 (24패키지 = 1번들, 아래 목록) · 회차·호차 미배정은 청구 사유에 적고 합계에서 빠져요'], ['단가: 조일 사이트 월별 기록의 ' + x.ym + ' 번들 단가 · "매출 직접 고침" 호차는 그 금액(협의 단가·실비)']);
+    var rSum = sr0 + side.length; side[1][1] = fx('R' + rSum, '#,##0'); side.push(['합계', null, fx('SUM(Q' + (sr0 + 5) + ':Q' + rDir + ')', '#,##0'), fx('SUM(R' + (sr0 + 5) + ':R' + rDir + ')', '#,##0')]);
+    var memoAt = side.length + (memo.length ? 2 : 0); if (memo.length) side.push([], ['■ 메모']);
     memo.forEach(function (m) { side.push([m]); });
     side.forEach(function (s, i) { var r = rows[sr0 - 1 + i] || (rows[sr0 - 1 + i] = []); while (r.length < 14) r.push(null); s.forEach(function (v, j) { r[14 + j] = v; }); });
-    return H.loadXlsx().then(function (X) {
-      var wb = X.utils.book_new(), ws = sheetOf(X, rows, [2, 8, 14, 11, 18, 7, 9, 13, 8, 14, 9, 7, 11, 16, 12, 16, 10, 13, 10]);
+    return loadStyled().then(function (X) {
+      var wb = X.utils.book_new(), ws = sheetOf(X, rows, [1.5, 10, 14, 12, 18, 8, 10, 14, 9, 15, 9, 8, 12, 18, 14, 16, 10, 14]);
       ws['!autofilter'] = { ref: 'B2:N' + last };
+      ws['!rows'] = rows.map(function () { return { hpt: 19.5 }; });
+      paint(X, ws, 0, 5, 0, 5, { b: true }); paint(X, ws, 0, 12, 0, 12, { b: true });
+      paint(X, ws, 1, 1, 1, 13, { b: true, box: true, fill: 'F3F3F3', sz: 11 });
+      paint(X, ws, 2, 1, last - 1, 13, function (r, c) { return { box: true, b: c === 5, h: c === 4 || c === 7 || c === 13 ? 'left' : 'center' }; });
+      side.forEach(function (s0, i) {
+        var r = sr0 - 1 + i, k = String(s0[0] == null || typeof s0[0] === 'object' ? '' : s0[0]); if (!s0.length) return;
+        if (i >= memoAt) return paint(X, ws, r, 14, r, 14, { h: 'left' });
+        if (/^■/.test(k)) return paint(X, ws, r, 14, r, 14, { b: true, h: 'left' });
+        if (i === 0) return paint(X, ws, r, 14, r, 15, { b: true, box: true, fill: 'DDEBF7' });
+        if (i === 1) return paint(X, ws, r, 14, r, 15, { box: true, b: true });
+        if (k === '오더유형') return paint(X, ws, r, 14, r, 17, { b: true, box: true, fill: 'DDEBF7' });
+        paint(X, ws, r, 14, r, 17, k === '합계' ? { b: true, box: true, fill: 'F3F3F3', sz: 11 } : { box: true });
+      });
       X.utils.book_append_sheet(wb, ws, mm(x.ym) + '월');
       save(X, wb, x.ym.slice(2, 4) + '년_' + mm(x.ym) + '월_쿠팡부자재_동방마감.xlsx');
       return { n: N };
@@ -90,11 +120,19 @@
       var p = pl[i], r = i + 2, row = p ? [p.from, p.to, { t: 's', v: '', f: 'A' + r + '&B' + r }, p.dist || null].concat(TONS.map(function (t) { return p.p[t] != null ? num(p.p[t]) : null; })) : [null, null, null, null, null, null, null, null, null, null, null];
       row.push(null, dl[i] || null, dl[i] ? dests[dl[i]] : null); rt.push(row);
     }
-    return H.loadXlsx().then(function (X) {
+    return loadStyled().then(function (X) {
       var wb = X.utils.book_new(), ws = sheetOf(X, rows, [5, 5, 11, 7, 22, 16, 30, 7, 6, 11, 8, 10, 12, 10, 9, 6, 28]);
       ws['!merges'] = [{ s: { r: e, c: 0 }, e: { r: e, c: 8 } }];
+      paint(X, ws, 0, 0, 0, 0, { b: true, sz: 14, h: 'left' }); paint(X, ws, 1, 0, 1, 0, { h: 'left' });
+      paint(X, ws, 3, 0, 3, 16, { b: true, box: true, fill: 'DDEBF7' });
+      paint(X, ws, 4, 0, e - 1, 16, function (r, c) { return { box: true, b: c === 9, h: c === 4 || c === 5 || c === 6 || c === 16 ? 'left' : 'center' }; });
+      paint(X, ws, e, 0, e, 16, { b: true, box: true, fill: 'F3F3F3' });
       X.utils.book_append_sheet(wb, ws, mm(x.ym) + '월 마감');
-      X.utils.book_append_sheet(wb, sheetOf(X, rt, [8, 10, 12, 6, 10, 10, 10, 10, 10, 10, 10, 2, 18, 12]), '단가표');
+      var wt = sheetOf(X, rt, [8, 10, 12, 6, 10, 10, 10, 10, 10, 10, 10, 2, 18, 12]);
+      paint(X, wt, 0, 0, 0, 10, { b: true, box: true, fill: 'DDEBF7' }); paint(X, wt, 0, 12, 0, 13, { b: true, box: true, fill: 'DDEBF7' });
+      if (pl.length) paint(X, wt, 1, 0, pl.length, 10, { box: true });
+      if (dl.length) paint(X, wt, 1, 12, dl.length, 13, { box: true });
+      X.utils.book_append_sheet(wb, wt, '단가표');
       save(X, wb, x.ym.slice(2, 4) + '년' + mm(x.ym) + '월_마감_조일_다온.xlsx');
       return { n: rs.length };
     });

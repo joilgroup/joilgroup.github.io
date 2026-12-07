@@ -1,12 +1,13 @@
 // 월별 기록 → 동방 마감·다온 마감 엑셀 (쿠팡부자재 · 분석 권한): 오더별 번들×단가 수식 · 소수점 올림 · 회차 0번들 · 직접 고친 매출 · 다온은 평택·인천 호차만(부산·조일배차 빼고) · 단가표 탭 · 실제 매입 (가짜 데이터)
 var T = require('../lib/browser.js'), ok = T.ok, api = T.api, path = require('path'), fs = require('fs');
-var XLSXF = path.join(__dirname, '..', 'sb', 'node_modules', 'xlsx', 'dist', 'xlsx.full.min.js');
+var XLSXF = path.join(__dirname, '..', 'sb', 'node_modules', 'xlsx', 'dist', 'xlsx.full.min.js'), STYF = path.join(__dirname, '..', 'sb', 'node_modules', 'xlsx-js-style', 'dist', 'xlsx.bundle.js');
 var DATE = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), YM = DATE.slice(0, 7);
 T.run(async function () {
-  if (!fs.existsSync(XLSXF)) { console.log('PASS (건너뜀) 엑셀 라이브러리가 없어요 — tests/sb 에서 npm install'); return; }
+  if (!fs.existsSync(XLSXF) || !fs.existsSync(STYF)) { console.log('PASS (건너뜀) 엑셀 라이브러리가 없어요 — tests/sb 에서 npm install'); return; }
   var X = require(path.join(__dirname, '..', 'sb', 'node_modules', 'xlsx'));
   var o = await T.open(), p = o.page;
   await p.route(/xlsx\.full\.min\.js/, function (r) { r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(XLSXF, 'utf8') }); });
+  await p.route(/xlsx-js-style.*xlsx\.bundle\.js/, function (r) { r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(STYF, 'utf8') }); });
   await api(p, 'dispatch.ratesSave', { cust: '쿠팡부자재', mode: 'add', rows: ['1톤', '2.5톤', '3.5톤', '5톤', '8톤', '11톤'].map(function (t, i) { return { from: '테스트출발', to: '가상시', ton: t, price: 100000 + i * 10000 }; }) });
   for (var f of ['센터1', '센터2', '센터3', '센터4']) await api(p, 'dispatch.mapSave', { fc: f, dest: '가상시' });
   await api(p, 'loading.save', { cust: '쿠팡부자재', place: { name: '테스트출발', addr: '가상도 가상시 출발로 1' } });
@@ -27,7 +28,7 @@ T.run(async function () {
   await p.click('#dpView [data-v="month"]'); await p.waitForSelector('.dp-dash', { timeout: 10000 });
   if (!/17,000/.test(await T.text(p, '.dp-dash'))) { await p.fill('#dpPrice', '17,000'); await p.click('#dpPriceSave'); await p.waitForTimeout(1500); }
   ok('월별 기록: 동방 마감·다온 마감 버튼', !!(await p.$('#dpCloseDb')) && !!(await p.$('#dpCloseDa')));
-  var grab = async function (id) { var w = p.waitForEvent('download', { timeout: 15000 }); await p.click('#' + id); var dl = await w; var f = await dl.path(); return { name: dl.suggestedFilename(), wb: X.read(fs.readFileSync(f), { type: 'buffer', cellFormula: true, cellDates: true }) }; };
+  var grab = async function (id) { var w = p.waitForEvent('download', { timeout: 15000 }); await p.click('#' + id); var dl = await w; var f = await dl.path(), buf = fs.readFileSync(f), zip = require(path.join(__dirname, '..', 'sb', 'node_modules', 'fflate')).unzipSync(new Uint8Array(buf)); return { name: dl.suggestedFilename(), styles: Buffer.from(zip['xl/styles.xml']).toString(), wb: X.read(buf, { type: 'buffer', cellFormula: true, cellDates: true }) }; };
   var db = await grab('dpCloseDb'), mm = Number(YM.slice(5)), ws = db.wb.Sheets[mm + '월'];
   ok('동방: 시트 이름 = 그 달', !!ws, [db.name, db.wb.SheetNames]);
   var rows = X.utils.sheet_to_json(ws, { header: 1, range: 2, defval: null }).filter(function (r) { return r[2]; });
@@ -37,7 +38,10 @@ T.run(async function () {
   ok('동방: 같은 착지 0.5+0.5 → 첫 줄 1번들·다음 줄 0 · 같은 착지 일반 2번들은 그대로', c3.slice().sort().join(',') === '0,1,2', c3);
   var c4 = by('센터4').map(function (r) { return r[5]; });
   ok('동방: 일반 5번들 + 9패키지 → 5와 1 (일반 번들을 0으로 몰지 않음)', c4.slice().sort().join(',') === '1,5', c4);
-  ok('동방: 메모에 패키지 합산 줄', Object.keys(ws).some(function (k) { return /9패키지 → 1번들/.test(String(ws[k].v || '')); }));
+  var txt = Object.keys(ws).map(function (k) { return String(ws[k].v == null ? '' : ws[k].v); }).join('|');
+  ok('동방: 오더 하나 24패키지 이하 → 1번들은 메모 안 함 · 소수점 합산은 메모', !/9패키지/.test(txt) && /0\.5 \+ 0\.5 → 1번들/.test(txt), txt.slice(-300));
+  ok('동방: 설명 줄·금액 확인 없음', !/금액 확인|0이면 맞음|일반 번들은 오더 그대로|조일 사이트 월별 기록/.test(txt));
+  ok('동방: 서식(머리줄 음영·테두리·맑은 고딕)', /F3F3F3/i.test(db.styles) && /DDEBF7/i.test(db.styles) && /맑은 고딕/.test(db.styles) && /thin/.test(db.styles));
   var r1 = by('센터1').filter(function (r) { return r[13] === '회차'; });
   ok('동방: 회차 호차는 0번들·청구 사유 회차', r1.length === 1 && r1[0][5] === 0, r1);
   ok('동방: 금액은 번들×단가 수식', ws['M3'] && /\$O\$4/.test(ws['M3'].f || ''), ws['M3']);
@@ -51,6 +55,7 @@ T.run(async function () {
   ok('다온: 평택 호차만 (부산·조일배차 빼고) → 1·2·4호차', dr.length === 3 && dr.every(function (r) { return /\[테스트출발\]/.test(r[16]) && !/3호차/.test(r[16]); }), dr.map(function (r) { return r[16]; }));
   var h1 = dr.filter(function (r) { return /1호차$/.test(r[16]); })[0];
   ok('다온: 1호차 경유 1(30,000) · 비고 대기료 20,000 · 지역=출발+도착 · 지급 수식', h1 && h1[14] === 30000 && h1[11] === 20000 && h1[12] === '테스트출발가상시' && /^N\d+\+O\d+\+L\d+$/.test(wd['J5'].f), h1);
+  ok('다온: 서식', /DDEBF7/i.test(da.styles) && /thin/.test(da.styles));
   ok('다온: 단가는 단가표 탭 INDEX 수식', /INDEX\(단가표!/.test(wd['N5'].f || ''), wd['N5']);
   var h4 = dr.filter(function (r) { return /4호차$/.test(r[16]); })[0];
   ok('다온: 회차는 비고에 회차비', h4 && h4[7] === '회차' && h4[11] === 50000, h4);
