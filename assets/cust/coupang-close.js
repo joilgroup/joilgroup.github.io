@@ -14,14 +14,17 @@
 
   /** 동방 마감: x = { ym, price, calc(전체 탭) } */
   function dongbang(x) {
-    var C = x.calc, unit = x.price ? x.price.v : 0, lines = [];
+    var C = x.calc, unit = x.price ? x.price.v : 0, lines = [], memo = [];
     C.rows.forEach(function (r) {
       var kind = kindOf(r.code), stops = H.truckStops({ tab: r.tab, date: r.date, orders: r.os, trucks: [r.t] }, r.no), first = true;
       stops.forEach(function (s) {
-        // 한 번 운송(같은 착지)은 소수점·패키지를 합쳐 올림 → 그 착지 첫 줄에 몰고 나머지 줄은 0
-        var exact = s.rows.every(function (o) { var b = H.dispOrderB(o); return !H.dispPkg(o.d.bundle) && b === Math.round(b); }), sb = Math.ceil(s.b - 1e-9);
-        s.rows.forEach(function (o, i) {
-          var b = r.ret ? 0 : exact ? H.dispOrderB(o) : (i === 0 ? sb : 0), why = r.ret ? '회차' : r.rv != null ? '매출 직접 고침' : '';
+        // 한 번 운송(같은 착지): 정수 번들 오더는 그대로, 패키지·소수점 오더만 합쳐 올림 → 그 중 첫 줄에 몰고 나머지 패키지 줄은 0 (메모에 적음)
+        var odd = s.rows.filter(function (o) { var b = H.dispOrderB(o); return H.dispPkg(o.d.bundle) || b !== Math.round(b); });
+        var pk = odd.reduce(function (a, o) { return a + H.dispPkg(o.d.bundle); }, 0), dec = odd.reduce(function (a, o) { return a + (H.dispPkg(o.d.bundle) ? 0 : H.dispNum(o.d.bundle)); }, 0);
+        var ob = Math.ceil(dec + Math.ceil(pk / H.PKG_PER_BUNDLE) - 1e-9);
+        if (odd.length && !r.ret) memo.push(r.date.slice(5).replace('-', '/') + ' ' + s.fc + ': ' + odd.map(function (o) { return String(o.d.bundle).trim(); }).join(' + ') + ' → ' + ob + '번들 (같은 착지 합산 올림' + (pk ? ', 24패키지 = 1번들' : '') + ')');
+        s.rows.forEach(function (o) {
+          var isOdd = odd.indexOf(o) !== -1, b = r.ret ? 0 : !isOdd ? H.dispOrderB(o) : (o === odd[0] ? ob : 0), why = r.ret ? '회차' : r.rv != null ? '매출 직접 고침' : '';
           lines.push({ kind: kind, from: o.d.from, date: r.date, fc: o.d.fc, b: b, kg: r.ret ? 0 : H.dispNum(o.d.kg), t: r.t, why: why, amt: r.rv != null ? (first ? r.rv : 0) : null });
           first = false;
         });
@@ -49,7 +52,8 @@
     var rDir = sr0 + side.length; side.push(['직접 고침', '협의·실비', fx('SUMIFS($F$3:$F$' + last + ',$N$3:$N$' + last + ',"매출 직접 고침")', '#,##0'), fx('SUMIFS($M$3:$M$' + last + ',$N$3:$N$' + last + ',"매출 직접 고침")', '#,##0')]);
     var rSum = sr0 + side.length; side.push(['합계', null, fx('SUM(Q' + (sr0 + 5) + ':Q' + rDir + ')', '#,##0'), fx('SUM(R' + (sr0 + 5) + ':R' + rDir + ')', '#,##0')]);
     side.push(['금액 확인', null, null, fx('SUBTOTAL(9,M3:M99999)-R' + rSum, '#,##0'), '0이면 맞음']);
-    side.push([], ['■ 메모'], ['번들: 한 번 운송(같은 착지)의 소수점·패키지는 합쳐서 올림 (24패키지 = 1번들) · 회차·호차 미배정은 청구 사유에 적고 합계에서 빠져요'], ['단가: 조일 사이트 월별 기록의 ' + x.ym + ' 번들 단가 · "매출 직접 고침" 호차는 그 금액(협의 단가·실비)']);
+    side.push([], ['■ 메모'], ['번들: 일반 번들은 오더 그대로 · 같은 착지의 패키지·소수점 오더만 합쳐서 올림해 첫 줄에 (24패키지 = 1번들, 아래 목록) · 회차·호차 미배정은 청구 사유에 적고 합계에서 빠져요'], ['단가: 조일 사이트 월별 기록의 ' + x.ym + ' 번들 단가 · "매출 직접 고침" 호차는 그 금액(협의 단가·실비)']);
+    memo.forEach(function (m) { side.push([m]); });
     side.forEach(function (s, i) { var r = rows[sr0 - 1 + i] || (rows[sr0 - 1 + i] = []); while (r.length < 14) r.push(null); s.forEach(function (v, j) { r[14 + j] = v; }); });
     return H.loadXlsx().then(function (X) {
       var wb = X.utils.book_new(), ws = sheetOf(X, rows, [2, 8, 14, 11, 18, 7, 9, 13, 8, 14, 9, 7, 11, 16, 12, 16, 10, 13, 10]);

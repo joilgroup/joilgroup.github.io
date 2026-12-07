@@ -18,7 +18,7 @@ T.run(async function () {
     return (await api(p, 'dispatch.day', { cust: K, date: DATE })).trucks;
   };
   // 평택: 1호차 2착지(경유 1) · 2호차 소수점 0.5+0.5 같은 착지 · 3호차 조일배차 · 4호차 회차
-  var tp = await put('쿠팡부자재/평택', [od('a1', '센터1', '6', '3000'), od('a2', '센터2', '4', '1000'), od('a3', '센터3', '0.5', '100'), od('a4', '센터3', '0.5', '100'), od('a5', '센터4', '5', '900'), od('a6', '센터1', '3', '500')],
+  var tp = await put('쿠팡부자재/평택', [od('a1', '센터1', '6', '3000'), od('a2', '센터2', '4', '1000'), od('a3', '센터3', '0.5', '100'), od('a4', '센터3', '0.5', '100'), od('a5', '센터4', '5', '900'), od('a6', '센터1', '3', '500'), od('a7', '센터3', '2', '700'), od('a8', '센터4', '9패키지', '50')],
     [{ no: 1, car: '00가0001', driver: '가짜1', status: '배차완료', wait: 20000 }, { no: 2, car: '00가0002', driver: '가짜2', status: '배차완료' }, { no: 3, car: '00가0003', driver: '가짜3', status: '조일배차' }, { no: 4, car: '00가0004', driver: '가짜4', status: '회차', retCost: 50000 }], function (x) { return x.d.fc === '센터1' && x.d.bundle === '3' ? 4 : { '센터1': 1, '센터2': 1, '센터3': 2, '센터4': 3 }[x.d.fc]; });
   // 부산: 1호차 (다온 아님) · 매출 직접 고침
   await put('쿠팡부자재/부산', [od('b1', '센터1', '10', '2000')], [{ no: 1, car: '00가0009', driver: '가짜9', status: '배차완료', rev: 99000 }], { '센터1': 1 });
@@ -32,9 +32,12 @@ T.run(async function () {
   ok('동방: 시트 이름 = 그 달', !!ws, [db.name, db.wb.SheetNames]);
   var rows = X.utils.sheet_to_json(ws, { header: 1, range: 2, defval: null }).filter(function (r) { return r[2]; });
   var by = function (fc) { return rows.filter(function (r) { return r[4] === fc; }); };
-  ok('동방: 오더별 줄 (평택 6 + 부산 1)', rows.length === 7, rows.length);
+  ok('동방: 오더별 줄 (평택 8 + 부산 1)', rows.length === 9, rows.length);
   var c3 = by('센터3').map(function (r) { return r[5]; });
-  ok('동방: 같은 착지 0.5+0.5 → 첫 줄 1번들·다음 줄 0', c3.join(',') === '1,0', c3);
+  ok('동방: 같은 착지 0.5+0.5 → 첫 줄 1번들·다음 줄 0 · 같은 착지 일반 2번들은 그대로', c3.slice().sort().join(',') === '0,1,2', c3);
+  var c4 = by('센터4').map(function (r) { return r[5]; });
+  ok('동방: 일반 5번들 + 9패키지 → 5와 1 (일반 번들을 0으로 몰지 않음)', c4.slice().sort().join(',') === '1,5', c4);
+  ok('동방: 메모에 패키지 합산 줄', Object.keys(ws).some(function (k) { return /9패키지 → 1번들/.test(String(ws[k].v || '')); }));
   var r1 = by('센터1').filter(function (r) { return r[13] === '회차'; });
   ok('동방: 회차 호차는 0번들·청구 사유 회차', r1.length === 1 && r1[0][5] === 0, r1);
   ok('동방: 금액은 번들×단가 수식', ws['M3'] && /\$O\$4/.test(ws['M3'].f || ''), ws['M3']);
