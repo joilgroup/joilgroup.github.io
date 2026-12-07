@@ -161,7 +161,7 @@ function handle_(req) {
     case 'cal.companyHolidays': if (session.role !== 'admin') throw new Error('관리자만 사용할 수 있습니다.'); saveCompanyHolidays_(req.list); return calAll_(session);
   }
 
-  var QUOTE_ACTIONS = ['dieselPrice', 'quote', 'quoteBatch', 'history.list', 'history.get', 'quotes.save', 'quotes.list', 'quotes.get', 'quotes.update', 'quotes.delete',
+  var QUOTE_ACTIONS = ['dieselPrice', 'quote', 'quoteBatch', 'tariffs.list', 'history.list', 'history.get', 'quotes.save', 'quotes.list', 'quotes.get', 'quotes.update', 'quotes.delete',
     'docs.list', 'docs.upload', 'docs.update', 'docs.get', 'docs.zip', 'docs.delete', 'addr.list', 'companies', 'diesel.recent', 'quotes.addRoutes', 'rates.list', 'rates.get', 'rates.upload', 'rates.saveSpecials',
     'reqs.list', 'reqs.get', 'reqs.save', 'reqs.upload', 'reqs.file', 'reqs.fileDelete', 'reqs.zip', 'reqs.delete', 'reqs.stepSave', 'reqs.stepDelete', 'reqs.import', 'custs.list', 'custs.save', 'custs.delete', 'manual.list', 'manual.save', 'manual.delete', 'manual.upload', 'manual.file', 'manual.fileDelete', 'inq.list', 'inq.save', 'inq.delete', 'owners.list', 'owners.save', 'owners.delete', 'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.stamp', 'dispatch.tabs', 'dispatch.tabsSave', 'dispatch.import', 'dispatch.save', 'dispatch.deleteOrders', 'dispatch.note', 'dispatch.copyOrders', 'dispatch.moveOrders', 'dispatch.editOrder', 'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt', 'loading.list', 'loading.save', 'loading.delete', 'loading.photo', 'loading.photoAdd', 'loading.photoCap', 'loading.photoDelete', 'drivers.list', 'drivers.save', 'drivers.delete', 'dest.list', 'dest.save', 'loading.bulk', 'drivers.bulk'];
   if (QUOTE_ACTIONS.indexOf(action) !== -1) requirePerm_(session, 'quote');
@@ -181,6 +181,7 @@ function handle_(req) {
     case 'dieselPrice': return dieselPrice_();
     case 'quote': return quote_(session, req);
     case 'quoteBatch': return quoteBatch_(session, req);
+    case 'tariffs.list': return tariffsOut_(session);
     case 'history.list': return historyList_(session, req);
     case 'history.get': return historyGet_(session, req.recordId);
     case 'quotes.save': return quotesSave_(session, req);
@@ -283,6 +284,7 @@ function handle_(req) {
     case 'admin.saveSettings': return saveSettings_(req.settings);
     case 'admin.getTariff': return { tariff: readTariff_() };
     case 'admin.saveTariff': return saveTariff_(req.tariff);
+    case 'admin.tariffs': return tariffsEdit_(req);
     case 'admin.listUsers': return { users: listUsers_() };
     case 'admin.createUser': return createUser_(req.id, req.name, req.role, req.perms, req.dispTabs);
     case 'admin.updateUser': return updateUser_(session, req.id, req.patch || {});
@@ -592,11 +594,41 @@ function writeTariff_(tariff) {
   dropCalcCache_();
 }
 
+/** 표의 톤 칸: 보낸 톤 이름이 모두 기본 설정에 있으면 그대로(다마스·18톤처럼 표에 없는 톤은 '–'), 아니면 기본 설정 톤 전부 */
+function tariffTons_(tariff, s) {
+  var names = s.tons.map(function (t) { return t.name; }), t = tariff && tariff.tons;
+  return Array.isArray(t) && t.length && t.every(function (n) { return names.indexOf(String(n)) !== -1; }) ? t.map(String) : names;
+}
+
+/* ───────────── 타리프 여러 개 (목록 = 스크립트 속성 TARIFFS · 계산·검증은 Calc.js) ───────────── */
+function tariffsSaved_() { return parseJson_(PropertiesService.getScriptProperties().getProperty('TARIFFS'), null); }
+/** 직원은 이름만, 관리자는 공식 숫자까지 */
+function tariffsOut_(session) {
+  var saved = tariffsSaved_();
+  if (session.role !== 'admin') return joilTariffNames(saved);
+  var L = joilTariffList(saved); return { main: L.main, tariffs: L.list };
+}
+function tariffsEdit_(req) {
+  var s = getSettings_(), r = joilTariffsApply(tariffsSaved_(), req, s.tons.map(function (t) { return t.name; }));
+  if (r.error) throw new Error(r.error);
+  PropertiesService.getScriptProperties().setProperty('TARIFFS', JSON.stringify(r.saved));
+  dropCalcCache_();
+  var out = tariffsOut_({ role: 'admin' }); if (r.id) out.id = r.id; return out;
+}
+/** 계산에 쓸 표 { id, name, tons, rows, opt } · 없는 id 는 전사 기본 */
+function tariffFor_(id, s) {
+  var t = joilTariffPick(tariffsSaved_(), id);
+  if (t.kind === 'formula') return joilFormulaTable(t, Number(s.maxKm) || 600);
+  var tb = readTariff_();
+  return { id: t.id, name: t.name, tons: tb.tons, rows: tb.rows, opt: t.opt };
+}
+
 function saveTariff_(tariff) {
   var s = getSettings_();
-  var err = joilValidateTariff(tariff, s.tons.length, Number(s.maxKm) || 600);
+  var tons = tariffTons_(tariff, s);
+  var err = joilValidateTariff(tariff, tons.length, Number(s.maxKm) || 600);
   if (err) throw new Error(err);
-  tariff.tons = s.tons.map(function (t) { return t.name; });
+  tariff.tons = tons;
   tariff.rows = tariff.rows.map(function (r) { return r.map(Number); });
   writeTariff_(tariff);
   return {};
@@ -766,9 +798,9 @@ function unpackJson_(s) {
 function snapshotMeta_(session, type, count, out) {
   var s = getSettings_();
   var ver = '';
-  try { ver = currentVersion_(session); } catch (e) { /* 버전 기록 실패해도 조회는 계속 */ }
+  try { ver = currentVersion_(session, tariffFor_(out.tariff && out.tariff.id, s)); } catch (e) { /* 버전 기록 실패해도 조회는 계속 */ }
   return {
-    ver: ver,
+    ver: ver, tariff: out.tariff || null,
     type: type, at: now_(), user: { id: session.id, name: session.name }, count: count,
     baseTon: out.baseTon, diesel: out.diesel, roundTrip: !!s.milkrun.roundTrip, specials: out.specials || [], cust: out.cust || '',
     tons: s.tons.map(function (t) { return t.name; })
@@ -858,13 +890,21 @@ var VER_HEADER = ['버전ID', '처음 사용', '사용자', '데이터1', '데�
 var CALC_KEYS = ['tons', 'maxKm', 'kmRounding', 'priceRounding', 'regionRules', 'downhill', 'specials'];
 
 function calcPart_(s) { var o = {}; CALC_KEYS.forEach(function (k) { o[k] = s[k]; }); return o; }
+/** 버전 내용: 기존 타리프(할증 예전 그대로)는 예전과 같은 모양 → 같은 버전 ID · 그 밖은 타리프 정보(tf)를 같이 */
+function verContent_(s, tf) {
+  var c = { s: calcPart_(s), t: tf.rows }, o = joilTariffOpt(tf);
+  if ((tf.id && tf.id !== JOIL_TARIFF_DEFAULT) || !o.region || !o.downhill || o.round) c.tf = { id: tf.id, name: tf.name, tons: tf.tons, opt: o };
+  return c;
+}
 
 /** 지금 기준의 버전 ID (없으면 새로 기록) */
-function currentVersion_(session) {
-  var cache = CacheService.getScriptCache();
-  var hit = cache.get('VER_CUR');
+function currentVersion_(session, tf) {
+  var s = getSettings_();
+  tf = tf || tariffFor_('', s);
+  var cache = CacheService.getScriptCache(), ck = 'VER_CUR_' + (tf.id || JOIL_TARIFF_DEFAULT);
+  var hit = cache.get(ck);
   if (hit) return hit;
-  var content = { s: calcPart_(getSettings_()), t: readTariff_().rows };
+  var content = verContent_(s, tf);
   var id = 'V' + md5_(JSON.stringify(content)).slice(0, 12);
   var sh = cacheSheet_(SHEET_VER, VER_HEADER);
   var exists = sh.getLastRow() >= 2 && sh.getRange(2, 1, sh.getLastRow() - 1, 1).createTextFinder(id).matchEntireCell(true).findNext();
@@ -875,7 +915,7 @@ function currentVersion_(session) {
     while (parts.length < 3) parts.push('');
     sh.appendRow([id, now_(), session ? session.name + ' (' + session.id + ')' : ''].concat(parts));
   }
-  cache.put('VER_CUR', id, 21600);
+  cache.put(ck, id, 21600);
   return id;
 }
 
@@ -889,10 +929,12 @@ function loadVersion_(id) {
   var c = unpackJson_(String(row[3]) + String(row[4]) + String(row[5]));
   var s = getSettings_();
   CALC_KEYS.forEach(function (k) { s[k] = c.s[k]; });
-  return { settings: s, tariff: { tons: c.s.tons.map(function (t) { return t.name; }), rows: c.t }, at: fmt_(row[1]) };
+  var tf = c.tf ? { id: c.tf.id, name: c.tf.name, tons: c.tf.tons, rows: c.t, opt: c.tf.opt }
+    : { id: JOIL_TARIFF_DEFAULT, name: joilTariffPick(tariffsSaved_(), JOIL_TARIFF_DEFAULT).name, tons: c.s.tons.map(function (t) { return t.name; }), rows: c.t };
+  return { settings: s, tariff: tf, at: fmt_(row[1]) };
 }
 
-function dropCalcCache_() { CacheService.getScriptCache().removeAll(['TARIFF', 'VER_CUR']); }
+function dropCalcCache_() { CacheService.getScriptCache().removeAll(['TARIFF', 'VER_CUR'].concat(joilTariffList(tariffsSaved_()).list.map(function (t) { return 'VER_CUR_' + t.id; }))); }
 
 /** 시트에서 타리프 탭을 직접 고치면 바로 반영 (단순 트리거 · 따로 설치할 필요 없음) */
 function onEdit(e) {
@@ -904,7 +946,7 @@ function tariffWarn_() {
   var t = readTariff_(), zeros = 0, first = null;
   t.rows.forEach(function (r, i) { r.forEach(function (v, j) { if (!(v > 0)) { zeros++; if (!first) first = (i + 1) + 'km ' + (t.tons[j] || ''); } }); });
   var s = getSettings_();
-  var tonMismatch = s.tons.map(function (x) { return x.name; }).join('|') !== t.tons.join('|');
+  var names = s.tons.map(function (x) { return x.name; }), tonMismatch = t.tons.some(function (n) { return names.indexOf(n) === -1; }); // 기본 설정에 없는 톤 이름만 (표에 없는 톤은 '–')
   return { zeros: zeros, first: first, rows: t.rows.length, tonMismatch: tonMismatch };
 }
 
@@ -947,7 +989,7 @@ function quotesAddRoutes_(session, req) {
   var ver = meta.ver ? loadVersion_(meta.ver) : null;
   var used = null;
   data.items.some(function (it) { if (it.result && it.result.specials) { used = it.result.specials; return true; } return false; });
-  var out = quoteMany_(pairs, { baseTon: meta.baseTon, dieselMode: 'manual', dieselPrice: meta.diesel && meta.diesel.price, specialsResolved: used || [] }, ver);
+  var out = quoteMany_(pairs, { baseTon: meta.baseTon, dieselMode: 'manual', dieselPrice: meta.diesel && meta.diesel.price, specialsResolved: used || [], tariff: meta.tariff && meta.tariff.id }, ver);
   if (meta.diesel) out.items.forEach(function (it) { if (it.result) it.result.dieselSource = meta.diesel.source; });
   var maxNo = data.items.reduce(function (m, it) { return Math.max(m, Number(it.no) || 0); }, 0);
   var added = [], failed = [], stamp = { at: now_(), by: session.name };
@@ -2919,11 +2961,11 @@ function noticeDelete_(session, id) {
 /* ───────────── 거래처 카드 ───────────── */
 
 var SHEET_CUSTS = '거래처';
-var CUST_HEADER = ['ID', '이름', '별칭', '사업자', '담당직원', '담당자', '연락처', '이메일', '계약시작', '계약만료', '결제조건', '메모', '수정자', '수정일시'];
+var CUST_HEADER = ['ID', '이름', '별칭', '사업자', '담당직원', '담당자', '연락처', '이메일', '계약시작', '계약만료', '결제조건', '메모', '수정자', '수정일시', '기본타리프'];
 function custsList_() {
   return { custs: rowsOf_(SHEET_CUSTS, CUST_HEADER).map(function (r) {
     return { id: String(r[0]), name: String(r[1]), aliases: String(r[2] || '').split(/\s*,\s*/).filter(Boolean), biz: String(r[3] || ''), owner: String(r[4] || ''), contact: String(r[5] || ''), phone: String(r[6] || ''), email: String(r[7] || ''),
-      start: textDate_(r[8]), end: textDate_(r[9]), payment: String(r[10] || ''), memo: String(r[11] || ''), by: String(r[12] || ''), at: fmt_(r[13]) };
+      start: textDate_(r[8]), end: textDate_(r[9]), payment: String(r[10] || ''), memo: String(r[11] || ''), by: String(r[12] || ''), at: fmt_(r[13]), tariff: String(r[14] || '') };
   }).sort(function (a, b) { return a.name.localeCompare(b.name); }) };
 }
 function custSave_(session, req) {
@@ -2934,7 +2976,8 @@ function custSave_(session, req) {
   var aliases = (Array.isArray(c.aliases) ? c.aliases : String(c.aliases || '').split(',')).map(function (x) { return String(x).trim(); }).filter(Boolean).join(', ').slice(0, 500);
   var dup = custsList_().custs.filter(function (x) { return x.id !== req.id && x.name === name; })[0]; if (dup) throw new Error('같은 이름의 거래처가 이미 있어요.');
   var row = [name, aliases, BIZ_LIST.indexOf(c.biz) !== -1 ? c.biz : '', String(c.owner || '').slice(0, 30), String(c.contact || '').slice(0, 60), String(c.phone || '').slice(0, 60), String(c.email || '').slice(0, 100),
-    start ? "'" + start : '', end ? "'" + end : '', String(c.payment || '').slice(0, 200), String(c.memo || '').slice(0, 3000), session.name, now_()];
+    start ? "'" + start : '', end ? "'" + end : '', String(c.payment || '').slice(0, 200), String(c.memo || '').slice(0, 3000), session.name, now_(), /^[A-Za-z0-9_-]{1,40}$/.test(String(c.tariff || '')) ? String(c.tariff) : ''];
+  headerSheet_(SHEET_CUSTS, CUST_HEADER);
   var id = req.id;
   if (id) { var f = findRow_(SHEET_CUSTS, CUST_HEADER, id); if (!f) throw new Error('거래처를 찾을 수 없습니다.'); f.sh.getRange(f.row, 2, 1, row.length).setValues([row]); }
   else { id = newId_('K'); cacheSheet_(SHEET_CUSTS, CUST_HEADER).appendRow([id].concat(row)); }
@@ -3224,7 +3267,7 @@ function quotesDelete_(session, id) {
 /** 공통: 주소 → 좌표 → 경로 → 계산. 한 건이 실패해도 나머지는 계속합니다. */
 function quoteMany_(pairs, req, ver) {
   var s = ver ? ver.settings : getSettings_();
-  var tariff = ver ? ver.tariff : readTariff_();
+  var tariff = ver ? ver.tariff : tariffFor_(req.tariff, s);
   var baseTon = joilFindTon(s, req.baseTon) || joilFindTon(s, s.milkrun.baseTon) || s.tons[0];
   var tollClass = Number(baseTon.tollClass) || 1;
   var specials = req.specialsResolved || resolveSpecials_(s, req.specials, req.cust);
@@ -3258,7 +3301,7 @@ function quoteMany_(pairs, req, ver) {
     result.dieselSource = diesel.source;
     return { result: result };
   });
-  return { items: items, diesel: diesel, baseTon: baseTon.name, specials: specials.map(function (x) { return x.id; }), cust: req.cust ? String(req.cust) : '' };
+  return { items: items, diesel: diesel, baseTon: baseTon.name, specials: specials.map(function (x) { return x.id; }), cust: req.cust ? String(req.cust) : '', tariff: { id: tariff.id || JOIL_TARIFF_DEFAULT, name: tariff.name || '' } };
 }
 
 /* ───────────── 영구 캐시 (시트) ───────────── */

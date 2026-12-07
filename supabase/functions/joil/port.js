@@ -98,12 +98,12 @@ export function makePort(o) {
 
   /* ───────────── 거래처 카드 (Code.js custsList_ · custSave_ · custDelete_) ───────────── */
   var SHEET_CUSTS = '거래처';
-  var CUST_HEADER = ['ID', '이름', '별칭', '사업자', '담당직원', '담당자', '연락처', '이메일', '계약시작', '계약만료', '결제조건', '메모', '수정자', '수정일시'];
+  var CUST_HEADER = ['ID', '이름', '별칭', '사업자', '담당직원', '담당자', '연락처', '이메일', '계약시작', '계약만료', '결제조건', '메모', '수정자', '수정일시', '기본타리프'];
   var BIZ_LIST = ['조일물류', '명일로지스', '조일로지스'];
   async function custsList() {
     return { custs: (await rowsOf(SHEET_CUSTS, CUST_HEADER)).map(function (r) {
       return { id: String(r[0]), name: String(r[1]), aliases: String(r[2] || '').split(/\s*,\s*/).filter(Boolean), biz: String(r[3] || ''), owner: String(r[4] || ''), contact: String(r[5] || ''), phone: String(r[6] || ''), email: String(r[7] || ''),
-        start: textDate(r[8]), end: textDate(r[9]), payment: String(r[10] || ''), memo: String(r[11] || ''), by: String(r[12] || ''), at: fmtV(r[13]) };
+        start: textDate(r[8]), end: textDate(r[9]), payment: String(r[10] || ''), memo: String(r[11] || ''), by: String(r[12] || ''), at: fmtV(r[13]), tariff: String(r[14] || '') };
     }).sort(function (a, b) { return a.name.localeCompare(b.name); }) };
   }
   async function custSave(session, req) {
@@ -114,9 +114,10 @@ export function makePort(o) {
     var aliases = (Array.isArray(c.aliases) ? c.aliases : String(c.aliases || '').split(',')).map(function (x) { return String(x).trim(); }).filter(Boolean).join(', ').slice(0, 500);
     var dup = (await custsList()).custs.filter(function (x) { return x.id !== req.id && x.name === name; })[0]; if (dup) throw err('같은 이름의 거래처가 이미 있어요.');
     var row = [name, aliases, BIZ_LIST.indexOf(c.biz) !== -1 ? c.biz : '', String(c.owner || '').slice(0, 30), String(c.contact || '').slice(0, 60), String(c.phone || '').slice(0, 60), String(c.email || '').slice(0, 100),
-      start ? "'" + start : '', end ? "'" + end : '', String(c.payment || '').slice(0, 200), String(c.memo || '').slice(0, 3000), session.name, nowTxt()];
+      start ? "'" + start : '', end ? "'" + end : '', String(c.payment || '').slice(0, 200), String(c.memo || '').slice(0, 3000), session.name, nowTxt(), /^[A-Za-z0-9_-]{1,40}$/.test(String(c.tariff || '')) ? String(c.tariff) : ''];
     var id = req.id;
     await edit([SHEET_CUSTS], async function (W) {
+      await headerFix(W, SHEET_CUSTS, CUST_HEADER);
       if (id) { var f = await W.findRow(SHEET_CUSTS, CUST_HEADER, id); if (!f) throw err('거래처를 찾을 수 없습니다.'); await W.set(SHEET_CUSTS, f.row, 2, row); }
       else { id = newId('K'); await W.append(SHEET_CUSTS, CUST_HEADER, [id].concat(row)); }
     });
@@ -1055,7 +1056,7 @@ export function makePort(o) {
   // Calc.js(견적 계산식)는 그대로: 함수 입구가 글자로 넘겨 주면 여기서 한 번 읽어요
   var CALC = null;
   function calc() {
-    if (!CALC) CALC = new Function(String(o.calcSrc || '') + '\n;return { joilDefaultSettings: joilDefaultSettings, joilMergeSettings: joilMergeSettings, joilFindTon: joilFindTon, joilNormalizeAddress: joilNormalizeAddress, joilComputeQuote: joilComputeQuote, joilValidateTariff: joilValidateTariff };')();
+    if (!CALC) CALC = new Function(String(o.calcSrc || '') + '\n;return { joilDefaultSettings: joilDefaultSettings, joilMergeSettings: joilMergeSettings, joilFindTon: joilFindTon, joilNormalizeAddress: joilNormalizeAddress, joilComputeQuote: joilComputeQuote, joilValidateTariff: joilValidateTariff, joilTariffList: joilTariffList, joilTariffPick: joilTariffPick, joilTariffNames: joilTariffNames, joilTariffOpt: joilTariffOpt, joilFormulaTable: joilFormulaTable, joilTariffsApply: joilTariffsApply };')();
     return CALC;
   }
   var SHEET_TARIFF = '타리프', SHEET_LOG = '조회기록', SHEET_SNAP = '스냅샷', SHEET_QDATA = '견적데이터', SHEET_VER = '타리프버전';
@@ -1077,8 +1078,22 @@ export function makePort(o) {
     return { tons: (all[0] || []).slice(1).map(function (v) { return String(readValue(v == null ? '' : v)); }), rows: all.slice(1).map(function (r) { return r.slice(1).map(function (v) { return Number(readValue(v == null ? '' : v)) || 0; }); }) };
   }
   function calcPart(st) { var ob = {}; CALC_KEYS.forEach(function (k) { ob[k] = st[k]; }); return ob; }
-  async function currentVersion(session) {
-    var content = { s: calcPart(await getSettings()), t: (await readTariff()).rows };
+  /* 타리프 여러 개 (Code.js tariffsSaved_ … verContent_ · 목록 = props TARIFFS) */
+  async function tariffsSaved(db) { return parseJson(await propGet('TARIFFS', db), null); }
+  async function tariffsOut(session) { var saved = await tariffsSaved(), C = calc(); if (session.role !== 'admin') return C.joilTariffNames(saved); var L = C.joilTariffList(saved); return { main: L.main, tariffs: L.list }; }
+  async function tariffsEdit(req) {
+    var st = await getSettings(), r = calc().joilTariffsApply(await tariffsSaved(), req, st.tons.map(function (t) { return t.name; })); if (r.error) throw err(r.error);
+    await sql.begin(function (tx) { return propSet(tx, 'TARIFFS', JSON.stringify(r.saved)); });
+    var out = await tariffsOut({ role: 'admin' }); if (r.id) out.id = r.id; return out;
+  }
+  async function tariffFor(id, st) {
+    var C = calc(), t = C.joilTariffPick(await tariffsSaved(), id); if (t.kind === 'formula') return C.joilFormulaTable(t, Number(st.maxKm) || 600);
+    var tb = await readTariff(); return { id: t.id, name: t.name, tons: tb.tons, rows: tb.rows, opt: t.opt };
+  }
+  function verContent(st, tf) { var c = { s: calcPart(st), t: tf.rows }, ob = calc().joilTariffOpt(tf); if ((tf.id && tf.id !== 'default') || !ob.region || !ob.downhill || ob.round) c.tf = { id: tf.id, name: tf.name, tons: tf.tons, opt: ob }; return c; }
+  async function currentVersion(session, tf) {
+    var st = await getSettings(); tf = tf || await tariffFor('', st);
+    var content = verContent(st, tf);
     var id = 'V' + md5(JSON.stringify(content)).slice(0, 12);
     if (!(await findRow(SHEET_VER, VER_HEADER, id))) {
       var packed = packJson(content), parts = [];
@@ -1096,7 +1111,8 @@ export function makePort(o) {
     if (!row) return null;
     var c = unpackJson(String(row[3] || '') + String(row[4] || '') + String(row[5] || '')), st = await getSettings();
     CALC_KEYS.forEach(function (k) { st[k] = c.s[k]; });
-    return { settings: st, tariff: { tons: c.s.tons.map(function (t) { return t.name; }), rows: c.t }, at: fmtV(row[1]) };
+    var tf = c.tf ? { id: c.tf.id, name: c.tf.name, tons: c.tf.tons, rows: c.t, opt: c.tf.opt } : { id: 'default', name: calc().joilTariffPick(await tariffsSaved(), 'default').name, tons: c.s.tons.map(function (t) { return t.name; }), rows: c.t };
+    return { settings: st, tariff: tf, at: fmtV(row[1]) };
   }
   /* 경유가 (Code.js dieselHistoryMap_ · upsertDiesel_ · recordDieselDaily · dieselPrice_) */
   function dieselDate(v) { return v instanceof Date ? formatDate(v, '', 'yyyy-MM-dd') : String(v).replace(/^'/, ''); }
@@ -1214,7 +1230,7 @@ export function makePort(o) {
   }
   /** 주소 → 좌표 → 경로 → 계산 (한 건이 실패해도 나머지는 계속) */
   async function quoteMany(pairs, req, ver) {
-    var st = ver ? ver.settings : await getSettings(), tariff = ver ? ver.tariff : await readTariff(), C = calc();
+    var st = ver ? ver.settings : await getSettings(), tariff = ver ? ver.tariff : await tariffFor(req.tariff, st), C = calc();
     var baseTon = C.joilFindTon(st, req.baseTon) || C.joilFindTon(st, st.milkrun.baseTon) || st.tons[0], tollClass = Number(baseTon.tollClass) || 1;
     var specials = req.specialsResolved || await resolveSpecials(st, req.specials, req.cust);
     var diesel = (req.dieselMode === 'manual' && Number(req.dieselPrice) > 0) ? { price: Number(req.dieselPrice), source: '직접 입력' } : await dieselPrice();
@@ -1230,7 +1246,7 @@ export function makePort(o) {
       var result = C.joilComputeQuote({ origin: a, dest: d, distanceKm: r.km, toll: r.toll, dieselPrice: diesel.price, baseTon: baseTon.name, specials: specials }, st, tariff);
       result.origin = a; result.dest = d; result.dieselSource = diesel.source; return { result: result };
     });
-    return { items: items, diesel: diesel, baseTon: baseTon.name, specials: specials.map(function (x) { return x.id; }), cust: req.cust ? String(req.cust) : '' };
+    return { items: items, diesel: diesel, baseTon: baseTon.name, specials: specials.map(function (x) { return x.id; }), cust: req.cust ? String(req.cust) : '', tariff: { id: tariff.id || 'default', name: tariff.name || '' } };
   }
   /* 조회기록 · 스냅샷 (결과를 압축해 한 칸에 — 예전 그대로 · 나중에 풀어서 표로) */
   async function logAdd(session, from, to, km, note, recordId, type, count) {
@@ -1303,8 +1319,8 @@ export function makePort(o) {
   }
   async function snapshotMeta(session, type, count, out) {
     var st = await getSettings(), ver = '';
-    try { ver = await currentVersion(session); } catch (e) { /* 버전 기록 실패해도 조회는 계속 */ }
-    return { ver: ver, type: type, at: nowTxt(), user: { id: session.id, name: session.name }, count: count, baseTon: out.baseTon, diesel: out.diesel, roundTrip: !!st.milkrun.roundTrip, specials: out.specials || [], cust: out.cust || '', tons: st.tons.map(function (t) { return t.name; }) };
+    try { ver = await currentVersion(session, await tariffFor(out.tariff && out.tariff.id, st)); } catch (e) { /* 버전 기록 실패해도 조회는 계속 */ }
+    return { ver: ver, tariff: out.tariff || null, type: type, at: nowTxt(), user: { id: session.id, name: session.name }, count: count, baseTon: out.baseTon, diesel: out.diesel, roundTrip: !!st.milkrun.roundTrip, specials: out.specials || [], cust: out.cust || '', tons: st.tons.map(function (t) { return t.name; }) };
   }
   async function saveSnapshotSafe(recordId, session, meta, items) { try { await appendPacked(SHEET_SNAP, recordId, session.id, meta, items); } catch (e) { console.log('스냅샷 저장 실패: ' + e); } }
   async function quote(session, req) {
@@ -1456,7 +1472,7 @@ export function makePort(o) {
     if (pairs.length > BATCH_CHUNK_MAX) throw err('한 번에 ' + BATCH_CHUNK_MAX + '건까지 추가할 수 있습니다.');
     var meta = data.meta, ver = meta.ver ? await loadVersion(meta.ver) : null, used = null;
     data.items.some(function (it) { if (it.result && it.result.specials) { used = it.result.specials; return true; } return false; });
-    var out = await quoteMany(pairs, { baseTon: meta.baseTon, dieselMode: 'manual', dieselPrice: meta.diesel && meta.diesel.price, specialsResolved: used || [] }, ver);
+    var out = await quoteMany(pairs, { baseTon: meta.baseTon, dieselMode: 'manual', dieselPrice: meta.diesel && meta.diesel.price, specialsResolved: used || [], tariff: meta.tariff && meta.tariff.id }, ver);
     if (meta.diesel) out.items.forEach(function (it) { if (it.result) it.result.dieselSource = meta.diesel.source; });
     var maxNo = data.items.reduce(function (m, it) { return Math.max(m, Number(it.no) || 0); }, 0), added = [], failed = [], stamp = { at: nowTxt(), by: session.name };
     out.items.forEach(function (it, i) { if (it.error) failed.push({ origin: pairs[i].origin, dest: pairs[i].dest, error: it.error }); else added.push({ no: ++maxNo, origin: pairs[i].origin, dest: pairs[i].dest, result: it.result, added: stamp }); });
@@ -1554,9 +1570,10 @@ export function makePort(o) {
     await sql.begin(async function (tx) { if (kakao) await propSet(tx, 'KAKAO_REST_KEY', String(kakao).trim()); if (opinet) await propSet(tx, 'OPINET_KEY', String(opinet).trim()); });
     return { keys: await keyStatus() };
   }
+  function tariffTons(tariff, st) { var names = st.tons.map(function (t) { return t.name; }), t = tariff && tariff.tons; return Array.isArray(t) && t.length && t.every(function (n) { return names.indexOf(String(n)) !== -1; }) ? t.map(String) : names; }
   async function saveTariff(tariff) {
-    var st = await getSettings(), e = calc().joilValidateTariff(tariff, st.tons.length, Number(st.maxKm) || 600); if (e) throw err(e);
-    var tons = st.tons.map(function (t) { return t.name; }), rows = tariff.rows.map(function (r, i) { return [i + 1].concat(r.map(Number)); });
+    var st = await getSettings(), tons = tariffTons(tariff, st), e = calc().joilValidateTariff(tariff, tons.length, Number(st.maxKm) || 600); if (e) throw err(e);
+    var rows = tariff.rows.map(function (r, i) { return [i + 1].concat(r.map(Number)); });
     await edit([SHEET_TARIFF], async function (W) { await Q(W.tx, 'select sheet_cut($1, 0)', [SHEET_TARIFF]); await W.putRows(SHEET_TARIFF, 1, [['km'].concat(tons)].concat(rows)); });
     return {};
   }
@@ -1564,7 +1581,8 @@ export function makePort(o) {
     var t = await readTariff(), zeros = 0, first = null;
     t.rows.forEach(function (r, i) { r.forEach(function (v, j) { if (!(v > 0)) { zeros++; if (!first) first = (i + 1) + 'km ' + (t.tons[j] || ''); } }); });
     var st = await getSettings();
-    return { zeros: zeros, first: first, rows: t.rows.length, tonMismatch: st.tons.map(function (x) { return x.name; }).join('|') !== t.tons.join('|') };
+    var names = st.tons.map(function (x) { return x.name; });
+    return { zeros: zeros, first: first, rows: t.rows.length, tonMismatch: t.tons.some(function (n) { return names.indexOf(n) === -1; }) };
   }
   async function sheetLast(name) { var all = await readAll(name), n = all.length; while (n > 0 && (all[n - 1] || []).every(function (v) { return v === '' || v == null; })) n--; return n; }
   async function cacheInfo() { var g = await sheetLast(SHEET_GEO_CACHE), r = await sheetLast(SHEET_ROUTE_CACHE); return { addresses: Math.max(0, g - 1), routes: Math.max(0, r - 1) }; }
@@ -1846,6 +1864,7 @@ export function makePort(o) {
     'docs.delete': ['quote', function (s, q) { return docsDelete(s, q.id); }],
     'quote': ['quote', function (s, q) { return quote(s, q); }],
     'quoteBatch': ['quote', function (s, q) { return quoteBatch(s, q); }],
+    'tariffs.list': ['quote', function (s, q) { return tariffsOut(s); }],
     'dieselPrice': ['quote', function (s, q) { return dieselPrice(); }],
     'diesel.recent': ['quote', function (s, q) { return dieselRecent(60); }],
     'history.list': ['quote', function (s, q) { return historyList(s, q); }],
@@ -1866,6 +1885,7 @@ export function makePort(o) {
     'admin.saveSettings': ['admin', function (s, q) { return saveSettings(q.settings); }],
     'admin.getTariff': ['admin', async function (s, q) { return { tariff: await readTariff() }; }],
     'admin.saveTariff': ['admin', function (s, q) { return saveTariff(q.tariff); }],
+    'admin.tariffs': ['admin', function (s, q) { return tariffsEdit(q); }],
     'admin.getLogs': ['admin', async function (s, q) { return { logs: await getLogs(Number(q.limit) || 200) }; }],
     'admin.saveKeys': ['admin', function (s, q) { return saveKeys(q.kakao, q.opinet); }],
     'admin.testKakao': ['admin', function (s, q) { return testKakao(); }],

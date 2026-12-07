@@ -103,6 +103,16 @@
 - 사용자의 구글 '일반업체 시트'(날짜 탭 '11월30일' 등 · 1줄 제목 매출처·발지·착지·중량·배차금액·차량번호·기사명·차량전화·비고·문자)는 **그대로 써요**. 그 시트의 Apps Script 에 `apps-script/GenSync.js`(조일 Code.js 아님)를 붙여 매일 밤 11시 날짜 탭 → core.js `gen.sync`(로그인 없이 시트 연결 키 · props `GEN_KEY_HASH` 해시만) → 표 `joil.gen_rows`(날짜마다 지우고 새로 = 고친 건·취소 건 반영). 해는 탭 이름에 없어서 지금 달에서 가장 가까운 해. 발지·착지가 있는 줄만, 오른쪽 추가 칸은 버림(사용자 결정). `genMoveMaster`는 마스터시트(없앨 예정) 한 번 옮기기.
 - 화면 '업체·자료 → 일반업체 기록'(`renderGen`, 견적 권한) → `gen.search`(기간 1년까지 · 2만 건) · 엑셀 · **배차금액은 분석 권한자만**(서버가 지움) · 관리자 '시트 연결 키'(`gen.key`, 새로 만들 때 한 번만 보임). 실데이터라 저장소·채팅에 넣지 않아요.
 
+## 견적 타리프 여러 개 (2026-12-07)
+- 목록 = 스크립트 속성 `TARIFFS`(`{ main, seq, list }` · Supabase 는 `gas_props`) — 새 시트·표 없음. 계산·검증은 **Calc.js 공용**(`joilTariffList`·`joilTariffPick`·`joilFormulaTable`·`joilTariffsApply`)이라 Code.js·port.js·demo.js 가 같은 함수를 써요.
+- '기존 타리프'(id `default`) = 시트 '타리프' km × 톤 표(예전 그대로 · 표에 없는 톤은 '–', 표 톤 칸은 기본 설정 톤의 일부여도 됨). 공식형 = 톤급마다 기본운임·km당 → `ROUND((기본 + MAX(0, km − 기준km) × km당) / 단위) × 단위`(.5 올림), 1~maxKm.
+- 타리프마다 `opt`: 지역 할증·하행 할증 켜고 끄기, 최종 반올림(공식형만 · 기존은 기본 설정 금액 반올림). `joilComputeQuote` 가 `tariff.opt` 를 읽고 결과에 `tariff {id,name}`.
+- 액션: `tariffs.list`(견적 권한 = 이름만, 관리자 = 공식 숫자까지) · `admin.tariffs`(op save·delete·main). 견적 요청 `tariff`(없거나 지워진 id = 전사 기본). 새 id 는 T1, T2 … 지운 번호 다시 안 씀.
+- 거래처 시트 끝 칸 '기본타리프'(`custs` 의 `tariff`) → 단건·대량 화면 '거래처' 고르면 그 타리프로(`bindTariff`·`tariffOfCust`). 대량 붙여넣기엔 거래처 칸이 없어 파일 전체 한 타리프.
+- 기록: 스냅샷 meta·결과에 `tariff {id,name}`(예전 기록 = '기존 타리프'). 버전: 기존 타리프(할증 예전 그대로)는 예전과 같은 내용 → 같은 버전 ID, 그 밖은 `tf`(id·이름·톤·opt)를 같이 넣음.
+- 기본 톤에 다마스(맨 앞)·18톤(25톤 앞) — 설정 버전 3 전 저장분에 `joilMergeSettings` 가 한 번 채움.
+- **실제 타리프 금액은 저장소에 넣지 않아요**(운영에서 관리자 화면·액션으로만). 테스트 `server/tariffs`·`ui/tariffs`(가짜 숫자).
+
 ## 손익 대시보드
 - 배차시트 '손익'(`drawDispProfit`, 분석 권한만): 달마다 `dispatch.monthAll` → 월별 기록과 **같은 함수** `dispMonthCalc`(그 달 단가) → 기간 안 호차만 합침. 월별 기록 계산을 고치면 손익도 같이 바뀌어요. 센터별은 번들 비율로 나눔.
 

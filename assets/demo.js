@@ -235,16 +235,22 @@
     store.logs.unshift({ at: today(), id: me.id, name: me.name, from: from, to: to, km: km, note: note, recordId: recordId || '', type: type || '', count: count || '' });
     store.logs = store.logs.slice(0, 300); save();
   }
-  function verId(s, t) { var str = JSON.stringify([s.tons, s.maxKm, s.kmRounding, s.priceRounding, s.regionRules, s.downhill, t.rows]), h = 0; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return 'V' + ('00000000' + (h >>> 0).toString(16)).slice(-8) + 'demo'; }
-  function curVer() {
-    var id = verId(store.settings, store.tariff);
+  /* 타리프 여러 개 (서버 tariffFor_ 와 같게 · 목록은 store.tariffs) */
+  function tariffFor(id, s) {
+    var t = joilTariffPick(store.tariffs, id);
+    if (t.kind === 'formula') return joilFormulaTable(t, Number(s.maxKm) || 600);
+    return { id: t.id, name: t.name, tons: store.tariff.tons, rows: store.tariff.rows, opt: t.opt };
+  }
+  function verId(s, t) { var str = JSON.stringify([s.tons, s.maxKm, s.kmRounding, s.priceRounding, s.regionRules, s.downhill, t.rows, t.id && t.id !== 'default' ? [t.id, t.name, t.tons, t.opt] : 0]), h = 0; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return 'V' + ('00000000' + (h >>> 0).toString(16)).slice(-8) + 'demo'; }
+  function curVer(tf) {
+    var id = verId(store.settings, tf);
     store.versions = store.versions || {};
-    if (!store.versions[id]) { store.versions[id] = { at: today(), s: JSON.parse(JSON.stringify(store.settings)), t: JSON.parse(JSON.stringify(store.tariff)) }; save(); }
+    if (!store.versions[id]) { store.versions[id] = { at: today(), s: JSON.parse(JSON.stringify(store.settings)), t: JSON.parse(JSON.stringify(tf)) }; save(); }
     return id;
   }
   function snapMeta(me, type, count, out) {
     var s = store.settings;
-    return { ver: curVer(), specials: out.specials || [], cust: out.cust || '', type: type, at: today(), user: { id: me.id, name: me.name }, count: count, baseTon: out.baseTon, diesel: out.diesel, roundTrip: !!s.milkrun.roundTrip, tons: s.tons.map(function (t) { return t.name; }) };
+    return { ver: curVer(tariffFor(out.tariff && out.tariff.id, s)), tariff: out.tariff || null, specials: out.specials || [], cust: out.cust || '', type: type, at: today(), user: { id: me.id, name: me.name }, count: count, baseTon: out.baseTon, diesel: out.diesel, roundTrip: !!s.milkrun.roundTrip, tons: s.tons.map(function (t) { return t.name; }) };
   }
   function addSnap(id, meta, items) {
     var sn = store.snaps[id] || (store.snaps[id] = { meta: meta, items: {} });
@@ -268,7 +274,7 @@
   }
   function publicQuote(q) { var o = JSON.parse(JSON.stringify(q)); delete o.data; return o; }
   function quoteMany(pairs, req, ver) {
-    var s = ver ? ver.s : store.settings, tariffOf = ver ? ver.t : store.tariff;
+    var s = ver ? ver.s : store.settings, tariffOf = ver ? ver.t : tariffFor(req.tariff, s);
     var baseTon = joilFindTon(s, req.baseTon) || joilFindTon(s, s.milkrun.baseTon) || s.tons[0];
     var dp = req.dieselMode === 'manual' && Number(req.dieselPrice) > 0 ? { price: Number(req.dieselPrice), source: '직접 입력' } : diesel();
     var over = (req.cust && store.custSp && store.custSp[req.cust]) || {};
@@ -286,7 +292,7 @@
       r.origin = o; r.dest = d; r.dieselSource = dp.source;
       return { result: r };
     });
-    return { items: items, diesel: dp, baseTon: baseTon.name, specials: sps.map(function (x) { return x.id; }), cust: req.cust || '' };
+    return { items: items, diesel: dp, baseTon: baseTon.name, specials: sps.map(function (x) { return x.id; }), cust: req.cust || '', tariff: { id: tariffOf.id || 'default', name: tariffOf.name || '' } };
   }
 
   /* 업체별 자료 (서버 Code.js와 같은 규칙): 업체 칸이 빈 예전 자료 = 쿠팡부자재 */
@@ -404,7 +410,7 @@
       if (req.action === 'dispatch.tabs') { return { tabs: demoTabs(req.cust).filter(function (t) { return !t.hidden && me.dispTabs.indexOf(req.cust + t.suf) !== -1; }) }; }
     }
     if (['dieselPrice', 'quote', 'quoteBatch', 'history.list', 'history.get', 'quotes.save', 'quotes.list', 'quotes.get', 'quotes.update', 'quotes.delete',
-      'docs.list', 'docs.upload', 'docs.update', 'docs.get', 'docs.zip', 'docs.delete', 'addr.list', 'companies', 'diesel.recent', 'quotes.addRoutes', 'rates.list', 'rates.get', 'rates.upload', 'rates.saveSpecials'].indexOf(req.action) !== -1) needPerm(me, 'quote');
+      'docs.list', 'docs.upload', 'docs.update', 'docs.get', 'docs.zip', 'docs.delete', 'addr.list', 'companies', 'diesel.recent', 'quotes.addRoutes', 'tariffs.list', 'rates.list', 'rates.get', 'rates.upload', 'rates.saveSpecials'].indexOf(req.action) !== -1) needPerm(me, 'quote');
     if (req.action === 'analysis.index' || req.action === 'analysis.load') { if (me.perms.indexOf('analysis') === -1 && me.perms.indexOf('search') === -1) needPerm(me, 'analysis'); }
     if (/^notes\./.test(req.action)) needPerm(me, 'analysis');
     if (/^reqs\./.test(req.action)) needPerm(me, 'quote');
@@ -522,7 +528,7 @@
         var aq = quoteOf(me, req.id), am = aq.data.meta;
         var vv = am.ver && store.versions && store.versions[am.ver];
         var used = null; aq.data.items.some(function (x) { if (x.result && x.result.specials) { used = x.result.specials; return true; } return false; });
-        var ao = quoteMany(req.pairs || [], { baseTon: am.baseTon, dieselMode: 'manual', dieselPrice: am.diesel && am.diesel.price, specialsResolved: used || [] }, vv || null);
+        var ao = quoteMany(req.pairs || [], { baseTon: am.baseTon, dieselMode: 'manual', dieselPrice: am.diesel && am.diesel.price, specialsResolved: used || [], tariff: am.tariff && am.tariff.id }, vv || null);
         var mx = aq.data.items.reduce(function (m, x) { return Math.max(m, x.no); }, 0), addedNos = [], failedA = [];
         ao.items.forEach(function (it, i) {
           if (it.error) failedA.push({ origin: req.pairs[i].origin, dest: req.pairs[i].dest, error: it.error });
@@ -842,11 +848,12 @@
         save(); return { notices: demoNotices() };
       case 'notice.delete': store.notices = (store.notices || []).filter(function (x) { return x.id !== req.id; }); save(); return { notices: demoNotices() };
       case 'custs.list': return { custs: demoCusts() };
+      case 'tariffs.list': if (me.role !== 'admin') return joilTariffNames(store.tariffs); var tl = joilTariffList(store.tariffs); return { main: tl.main, tariffs: tl.list };
       case 'custs.save':
         var cc = req.cust || {}; if (!String(cc.name || '').trim()) fail('거래처 이름을 넣으세요.');
         store.custs = store.custs || [];
         if (store.custs.some(function (x) { return x.id !== req.id && x.name === cc.name.trim(); })) fail('같은 이름의 거래처가 이미 있어요.');
-        var co2 = { name: cc.name.trim(), aliases: String(cc.aliases || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean), biz: cc.biz || '', owner: cc.owner || '', contact: cc.contact || '', phone: cc.phone || '', email: cc.email || '', start: cc.start || '', end: cc.end || '', payment: cc.payment || '', memo: cc.memo || '', by: me.name, at: today() };
+        var co2 = { name: cc.name.trim(), aliases: String(cc.aliases || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean), biz: cc.biz || '', owner: cc.owner || '', contact: cc.contact || '', phone: cc.phone || '', email: cc.email || '', start: cc.start || '', end: cc.end || '', payment: cc.payment || '', memo: cc.memo || '', by: me.name, at: today(), tariff: /^[A-Za-z0-9_-]{1,40}$/.test(String(cc.tariff || '')) ? String(cc.tariff) : '' };
         var cid = req.id; if (cid) Object.assign(store.custs.filter(function (x) { return x.id === cid; })[0], co2); else { cid = calId('K'); store.custs.push(Object.assign({ id: cid }, co2)); }
         save(); return { custs: demoCusts(), id: cid };
       case 'custs.delete': store.custs = (store.custs || []).filter(function (x) { return x.id !== req.id; }); save(); return { custs: demoCusts() };
@@ -992,10 +999,14 @@
       case 'admin.getSettings': return { settings: s, keys: store.keys };
       case 'admin.saveSettings': store.settings = joilMergeSettings(req.settings); save(); return { settings: store.settings };
       case 'admin.getTariff': return { tariff: store.tariff };
+      case 'admin.tariffs':
+        var ta = joilTariffsApply(store.tariffs, req, s.tons.map(function (t) { return t.name; })); if (ta.error) fail(ta.error);
+        store.tariffs = ta.saved; save(); var tl2 = joilTariffList(store.tariffs), to2 = { main: tl2.main, tariffs: tl2.list }; if (ta.id) to2.id = ta.id; return to2;
       case 'admin.saveTariff':
-        var err = joilValidateTariff(req.tariff, s.tons.length, Number(s.maxKm) || 600);
+        var tnames = s.tons.map(function (t) { return t.name; }), ttons = Array.isArray(req.tariff && req.tariff.tons) && req.tariff.tons.length && req.tariff.tons.every(function (n) { return tnames.indexOf(n) !== -1; }) ? req.tariff.tons : tnames;
+        var err = joilValidateTariff(req.tariff, ttons.length, Number(s.maxKm) || 600);
         if (err) fail(err);
-        store.tariff = { tons: s.tons.map(function (t) { return t.name; }), rows: req.tariff.rows.map(function (r) { return r.map(Number); }) };
+        store.tariff = { tons: ttons, rows: req.tariff.rows.map(function (r) { return r.map(Number); }) };
         save(); return {};
       case 'admin.listUsers': return { users: userList() };
       case 'admin.usage': return { db: 21 * 1048576, limit: 500 * 1048576, tables: [{ t: 'joil.disp_orders', bytes: 2 * 1048576, rows: wk('dispOrd').length }, { t: 'joil.disp_trucks', bytes: 1048576, rows: wk('dispTrk').length }], counts: { audit: wk('audit').length, alerts: 0, positions: 0, sessions: 1 } };

@@ -89,7 +89,7 @@
    * - 조회성 요청(READ)은 오류·지연 시 1번 자동 재시도, 같은 요청이 동시에 겹치면 하나로 합침
    * - 저장·변경 요청은 중복 실행을 막기 위해 재시도하지 않음
    */
-  var READ_ACTIONS = ['me', 'admin.usage', 'dispatch.search', 'dispatch.history', 'admin.audit', 'track.list', 'track.route', 'publicSettings', 'dieselPrice', 'admin.bootstrap', 'admin.getSettings', 'admin.getTariff', 'admin.listUsers', 'admin.getLogs', 'admin.cacheInfo', 'history.list', 'history.get', 'quotes.list', 'quotes.get', 'analysis.index', 'analysis.load', 'analysis.accessLog', 'admin.dieselHistory', 'docs.list', 'docs.get', 'addr.list', 'companies', 'diesel.recent', 'info.diesel', 'info.news', 'info.weather', 'rates.list', 'rates.get', 'reqs.list', 'reqs.get', 'reqs.file', 'notes.list', 'cal.all', 'staff.list', 'notice.list', 'custs.list', 'weekly.get', 'stock.quotes', 'stock.search', 'stock.chart', 'manual.list', 'manual.file', 'inq.list', 'owners.list', 'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.tabs', 'loading.list', 'dispatch.rates', 'dispatch.geo', 'dispatch.receipt', 'drivers.list', 'dispatch.map', 'work.list', 'work.stamp'];
+  var READ_ACTIONS = ['me', 'tariffs.list', 'admin.usage', 'dispatch.search', 'dispatch.history', 'admin.audit', 'track.list', 'track.route', 'publicSettings', 'dieselPrice', 'admin.bootstrap', 'admin.getSettings', 'admin.getTariff', 'admin.listUsers', 'admin.getLogs', 'admin.cacheInfo', 'history.list', 'history.get', 'quotes.list', 'quotes.get', 'analysis.index', 'analysis.load', 'analysis.accessLog', 'admin.dieselHistory', 'docs.list', 'docs.get', 'addr.list', 'companies', 'diesel.recent', 'info.diesel', 'info.news', 'info.weather', 'rates.list', 'rates.get', 'reqs.list', 'reqs.get', 'reqs.file', 'notes.list', 'cal.all', 'staff.list', 'notice.list', 'custs.list', 'weekly.get', 'stock.quotes', 'stock.search', 'stock.chart', 'manual.list', 'manual.file', 'inq.list', 'owners.list', 'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.tabs', 'loading.list', 'dispatch.rates', 'dispatch.geo', 'dispatch.receipt', 'drivers.list', 'dispatch.map', 'work.list', 'work.stamp'];
   var TIMEOUT_MS = 30000, SAVE_TIMEOUT_MS = 45000; // 저장은 서버에서 끝까지 돌아서, 화면이 먼저 포기하면 '실패'로 보이지만 실제로는 저장돼요 → 더 기다려요
   var inflight = {};
 
@@ -229,7 +229,7 @@
   }
 
   function countUp(el, target) {
-    if (target == null) return;
+    if (target == null || isNaN(target)) return; // 타리프에 없는 톤(data-total="null")은 '–' 그대로
     var start = performance.now(), dur = 650;
     function step(t) {
       var p = Math.min(1, (t - start) / dur);
@@ -1005,10 +1005,54 @@
 
   /* ───────── 견적 공통 입력 (단건·대량 공용) ───────── */
 
+  /* ───────── 타리프 고르기 (단건·대량 공용 · 거래처 기본 타리프 → 바꿀 수 있음) ───────── */
+  function ensureTariffs(force) {
+    if (!can('quote')) state.tariffs = state.tariffs || { main: 'default', tariffs: [] };
+    if (state.tariffs && !force) return Promise.resolve(state.tariffs);
+    if (state.tariffsLoading) return state.tariffsLoading;
+    state.tariffsLoading = api('tariffs.list').then(function (r) { state.tariffs = { main: r.main || 'default', tariffs: r.tariffs || [] }; })
+      .catch(function () { state.tariffs = state.tariffs || { main: 'default', tariffs: [] }; }) // 예전 서버 = 고르기 숨김
+      .then(function () { state.tariffsLoading = null; return state.tariffs; });
+    return state.tariffsLoading;
+  }
+  function tariffName(id) {
+    var T = state.tariffs, hit = T && T.tariffs.filter(function (t) { return t.id === id; })[0];
+    return hit ? hit.name : (id && id !== 'default' ? '(지워진 타리프)' : '기존 타리프');
+  }
+  /** 거래처 기본 타리프 → 없거나 지워졌으면 전사 기본 */
+  function tariffOfCust(custId) {
+    var T = state.tariffs, cu = (state.custs || []).filter(function (x) { return x.id === custId; })[0];
+    var ok = function (id) { return T && T.tariffs.some(function (t) { return t.id === id; }); };
+    return cu && cu.tariff && ok(cu.tariff) ? cu.tariff : (T ? T.main : 'default');
+  }
+  function tariffHtml() {
+    var c = state.calc, T = state.tariffs;
+    if (!T || T.tariffs.length < 2) return '';
+    if (!c.tariff || !T.tariffs.some(function (t) { return t.id === c.tariff; })) c.tariff = tariffOfCust(c.tfCust);
+    return '<div class="eyebrow" style="margin:0 0 10px">Tariff · 타리프</div><div class="opt-grid">' +
+      '<div class="field"><label for="tfCust">거래처</label><select class="input" id="tfCust"><option value="">거래처 없음 (전사 기본)</option>' +
+      (state.custs || []).map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === c.tfCust ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="tfSel">타리프</label><select class="input" id="tfSel">' + T.tariffs.map(function (t) {
+        return '<option value="' + esc(t.id) + '"' + (t.id === c.tariff ? ' selected' : '') + '>' + esc(t.name) + (t.id === T.main ? ' (전사 기본)' : '') + '</option>';
+      }).join('') + '</select></div></div>';
+  }
+  function bindTariff() {
+    var c = state.calc, box = $('#tfBox');
+    if (!box) return;
+    var draw = function () {
+      box.innerHTML = tariffHtml();
+      var cs = $('#tfCust'), ts = $('#tfSel');
+      if (cs) cs.onchange = function () { c.tfCust = this.value; c.tariff = tariffOfCust(c.tfCust); if (ts) ts.value = c.tariff; };
+      if (ts) ts.onchange = function () { c.tariff = this.value; };
+    };
+    draw();
+    if (!state.tariffs || !state.custs) Promise.all([ensureTariffs(), state.custs ? null : loadCusts().catch(function () { state.custs = state.custs || []; })]).then(function () { if ($('#tfBox') === box) draw(); });
+  }
+
   function optionsHtml() {
     var c = state.calc;
     var mrOn = prefs().mr;
-    return '<div class="row-between" style="margin-bottom:10px"><div class="eyebrow" style="margin:0">Milk-run · 밀크런 (유류비·통행료)</div>' +
+    return '<div id="tfBox">' + tariffHtml() + '</div>' + '<div class="row-between" style="margin-bottom:10px"><div class="eyebrow" style="margin:0">Milk-run · 밀크런 (유류비·통행료)</div>' +
       '<label class="toggle small"><input type="checkbox" id="mrOn"' + (mrOn ? ' checked' : '') + '><span class="track"></span>' + (mrOn ? (state.pub.roundTrip ? '왕복' : '편도') + ' 계산' : '계산 안 함') + '</label></div>' +
       '<div id="mrOpts" class="' + (mrOn ? '' : 'hidden') + '">' +
       '<div class="opt-grid">' +
@@ -1099,11 +1143,14 @@
     $('#tonNone').onclick = function () { setTons([]); };
     bindSpecials();
     ensureRateCusts();
+    bindTariff();
   }
 
   function quoteOptions() {
     var c = state.calc;
-    return { dieselMode: c.dieselMode, dieselPrice: Number(c.dieselPrice), baseTon: c.baseTon, specials: (c.specials || []).slice(), cust: c.specials && c.specials.length ? c.cust || '' : '' };
+    var o = { dieselMode: c.dieselMode, dieselPrice: Number(c.dieselPrice), baseTon: c.baseTon, specials: (c.specials || []).slice(), cust: c.specials && c.specials.length ? c.cust || '' : '' };
+    if (c.tariff) o.tariff = c.tariff;
+    return o;
   }
 
   function checkOptions() {
@@ -1385,6 +1432,7 @@
       '<div class="stats">' +
       '<div class="stat"><div class="k">거리</div><div class="v num">' + r.distanceKm + '<span class="small"> km</span></div><div class="s">요금 기준 ' + r.km + 'km</div></div>' +
       '<div class="stat"><div class="k">방향</div><div class="v" style="font-size:15px">' + dirHtml + '</div></div>' +
+      (r.tariff ? '<div class="stat"><div class="k">타리프</div><div class="v" style="font-size:14px;font-weight:600" data-tariff>' + esc(r.tariff.name || tariffName(r.tariff.id)) + '</div></div>' : '') +
       '<div class="stat wide"><div class="k">지역 할증 (합산 ' + won(r.regionTotal) + '원)</div><div class="v" style="font-size:14px;font-weight:600">' + regionHtml + '</div></div>' +
       '</div></div>';
 
@@ -1447,7 +1495,7 @@
       '운행거리: 약 ' + r.distanceKm + 'km',
       ''
     ];
-    rows.forEach(function (row) { lines.push('· ' + row.ton + ': ' + won(row.total) + '원'); });
+    rows.forEach(function (row) { if (row.total != null) lines.push('· ' + row.ton + ': ' + won(row.total) + '원'); });
     if (state.pub.quoteFooter) { lines.push(''); lines.push(state.pub.quoteFooter); }
     return lines.join('\n');
   }
@@ -1829,6 +1877,7 @@
       '<span><b>조회자</b> ' + esc(meta.user ? meta.user.name + ' (' + meta.user.id + ')' : '') + '</span>' +
       '<span><b>밀크런</b> ' + esc(meta.baseTon || '') + ' · ' + (meta.roundTrip ? '왕복' : '편도') + '</span>' +
       '<span><b>경유가</b> ' + (meta.diesel ? won(meta.diesel.price) + '원/L (' + esc(meta.diesel.source) + ')' : '–') + '</span>' +
+      '<span><b>타리프</b> <span data-tariff>' + esc(meta.tariff ? meta.tariff.name || tariffName(meta.tariff.id) : '기존 타리프') + '</span></span>' +
       '<span><b>단가 기준</b> ' + (meta.ver ? '타리프 버전 ' + esc(meta.ver.slice(0, 7)) + (meta.verAt ? ' (' + esc(String(meta.verAt).slice(0, 10)) + '부터)' : '') : '<span class="muted">' + esc(meta.verNote || '버전 기록 이전') + '</span>') + '</span>' +
       '</div>';
   }
@@ -1860,6 +1909,7 @@
 
   /** 그때 경로 그대로 현재 단가로 다시 계산 → 단건/대량 화면으로 이동해서 바로 실행 */
   function recalcNow(meta, items) {
+    state.calc.tariff = meta.tariff ? meta.tariff.id : 'default';
     if (meta.type === '단건') {
       var it = items[0];
       state.calc.origin = it.origin; state.calc.dest = it.dest;
@@ -4131,11 +4181,11 @@
     var zeros = 0, firstZero = null;
     t.rows.forEach(function (r, i) { r.forEach(function (v, j) { if (!(Number(v) > 0)) { zeros++; if (!firstZero) firstZero = (i + 1) + 'km ' + tons[j]; } }); });
     var tw = a.tariffWarn || {};
-    body.innerHTML =
+    body.innerHTML = '<div id="tfList"></div>' +
       (zeros ? '<div class="notice err-notice">⚠ 단가가 <b>0원이거나 비어 있는 칸이 ' + won(zeros) + '개</b> 있어요 (처음: ' + esc(firstZero) + '). 이 칸은 0원으로 계산되니 채워 주세요.</div>' : '') +
-      (tw.tonMismatch ? '<div class="notice err-notice">⚠ 타리프 시트의 톤수 이름(1행)이 기본 설정의 톤수와 달라요. 시트 1행을 고치거나 기본 설정을 맞춰 주세요.</div>' : '') +
+      (tw.tonMismatch ? '<div class="notice err-notice">⚠ 타리프 시트의 톤수 이름(1행)에 기본 설정에 없는 톤수가 있어요. 시트 1행을 고치거나 기본 설정을 맞춰 주세요.</div>' : '') +
       '<div class="card">' +
-      '<div class="row-between" style="flex-wrap:wrap;margin-bottom:16px"><div><div class="eyebrow">Tariff · 타리프</div><h2>km × 톤수 단가표</h2>' +
+      '<div class="row-between" style="flex-wrap:wrap;margin-bottom:16px"><div><div class="eyebrow">Tariff · 기존 타리프</div><h2>km × 톤수 단가표</h2>' +
       '<p class="muted small" style="margin:6px 0 0">1~' + t.rows.length + 'km · ' + tons.length + '개 톤수 · 칸을 눌러 바로 수정하거나 엑셀에서 통째로 붙여넣으세요. 서버 구글 시트의 타리프 탭을 직접 고쳐도 바로 반영돼요.</p></div>' +
       '<div class="actions"><button class="btn btn-sm" id="pasteBtn">엑셀 붙여넣기</button><button class="btn btn-sm" id="csvBtn">CSV 내려받기</button>' +
       (a.tariffDirty ? '<button class="btn btn-sm btn-danger" id="revertBtn">변경 취소</button>' : '') + '</div></div>' +
@@ -4154,6 +4204,7 @@
       }).join('') + '</tbody></table></div>' +
       saveBar(a.tariffDirty, '타리프 저장') + '</div>';
 
+    drawTariffList();
     $$('.pager button', body).forEach(function (b) { b.onclick = function () { a.page = Number(b.dataset.p); adminTariff(); }; });
     $('#jumpKm').onkeydown = function (e) {
       if (e.key !== 'Enter') return;
@@ -4200,6 +4251,115 @@
         adminTariff();
       }).catch(function (err) { busy(btn, false); toast(err.message, 'err'); });
     };
+  }
+
+  /* ───────── 관리자: 타리프 목록 (기존 표 + 공식형) ───────── */
+  function roundText(r) { return r ? won(r.unit) + '원 ' + ({ ceil: '올림', floor: '내림' }[r.mode] || '반올림') : '기본 설정'; }
+  function drawTariffList() {
+    var a = state.admin, box = $('#tfList');
+    if (!box) return;
+    if (!a.tfs) {
+      box.innerHTML = '<div class="card"><span class="muted"><span class="spinner dark"></span> 타리프 목록 불러오는 중…</span></div>';
+      api('tariffs.list').then(function (r) { a.tfs = r; drawTariffList(); })
+        .catch(function (err) { box.innerHTML = '<div class="card"><p class="err-text" style="margin:0">타리프 목록: ' + esc(err.message) + ' (서버 코드가 예전이면 새로 배포해야 해요)</p></div>'; });
+      return;
+    }
+    var T = a.tfs;
+    box.innerHTML = '<div class="card" style="margin-bottom:16px"><div class="row-between" style="flex-wrap:wrap;margin-bottom:12px"><div><div class="eyebrow">Tariffs · 타리프 목록</div><h2>타리프 ' + T.tariffs.length + '개</h2>' +
+      '<p class="muted small" style="margin:6px 0 0">견적 화면에서 거래처를 고르면 그 거래처의 기본 타리프로, 없으면 <b>전사 기본</b>으로 계산해요 · 공식형은 톤급마다 기본운임과 km당 단가만 넣으면 돼요</p></div>' +
+      '<div class="actions"><button class="btn btn-sm btn-primary" id="tfAdd">공식형 추가</button></div></div>' +
+      '<div class="table-wrap"><table class="data" id="tfTable"><thead><tr><th>이름</th><th>종류</th><th>톤급</th><th>지역 할증</th><th>하행 할증</th><th>최종 반올림</th><th></th></tr></thead><tbody>' +
+      T.tariffs.map(function (t) {
+        return '<tr data-id="' + esc(t.id) + '"><td><b>' + esc(t.name) + '</b>' + (t.id === T.main ? ' <span class="badge">전사 기본</span>' : '') + '</td>' +
+          '<td>' + (t.kind === 'formula' ? '공식형 (' + won(t.baseKm) + 'km 이하 기본 + km당)' : 'km × 톤 표 (아래)') + '</td>' +
+          '<td class="small">' + (t.kind === 'formula' ? esc(t.tons.map(function (x) { return x.name; }).join(' · ')) : '아래 표') + '</td>' +
+          '<td>' + (t.opt.region ? '적용' : '<span class="muted">안 함</span>') + '</td><td>' + (t.opt.downhill ? '적용' : '<span class="muted">안 함</span>') + '</td>' +
+          '<td>' + esc(roundText(t.opt.round)) + '</td>' +
+          '<td style="white-space:nowrap">' + (t.id === T.main ? '' : '<button class="btn btn-ghost btn-sm" data-tf="main">기본으로</button>') +
+          '<button class="btn btn-ghost btn-sm" data-tf="edit">고치기</button>' + (t.id === 'default' ? '' : '<button class="btn btn-ghost btn-sm" data-tf="del">지우기</button>') + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+    var done = function (r, msg) { a.tfs = r; state.tariffs = null; state.calc.result = null; toast(msg); drawTariffList(); };
+    $('#tfAdd').onclick = function () { editTariff(null); };
+    $$('#tfTable [data-tf]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.closest('tr').dataset.id, t = T.tariffs.filter(function (x) { return x.id === id; })[0];
+        if (b.dataset.tf === 'edit') return editTariff(t);
+        if (b.dataset.tf === 'del' && !confirm('"' + t.name + '" 타리프를 지울까요? 이 타리프를 기본으로 쓰던 거래처는 전사 기본으로 계산돼요. (예전 견적 기록은 그대로)')) return;
+        busy(b, true, '…');
+        api('admin.tariffs', b.dataset.tf === 'del' ? { op: 'delete', id: id } : { op: 'main', id: id })
+          .then(function (r) { done(r, b.dataset.tf === 'del' ? '지웠어요.' : '"' + t.name + '"을 전사 기본으로 정했어요.'); })
+          .catch(function (err) { busy(b, false); toast(err.message, 'err'); });
+      };
+    });
+  }
+
+  /** 타리프 고치기 창: 공식형 = 톤급 × 기본운임·km당 + 미리보기 · 기존 타리프 = 이름·할증만 */
+  function editTariff(t) {
+    var a = state.admin, isDef = !!t && t.id === 'default', tons = state.pub.tons;
+    t = t || { id: '', name: '', kind: 'formula', tons: [], baseKm: 10, unit: 100, opt: { region: false, downhill: false, round: { unit: 100, mode: 'round' } } };
+    var by = {}; (t.tons || []).forEach(function (x) { by[x.name] = x; });
+    var rnd = t.opt.round || { unit: 100, mode: 'round' };
+    modal({
+      wide: !isDef, eyebrow: '타리프', title: t.id ? '타리프 고치기 · ' + t.name : '공식형 타리프 추가',
+      body:
+        '<div class="field"><label>이름</label><input class="input" id="tfN" maxlength="40" value="' + esc(t.name) + '" placeholder="예) 거리별 신규"></div>' +
+        (isDef ? '<p class="hint" style="margin:0 0 12px">기존 타리프의 금액은 아래 km × 톤 표에서 고쳐요 · 최종 반올림은 기본 설정의 금액 반올림을 따라요.</p>' :
+          '<div class="qd-two"><div class="field"><label>기준 km (이 거리까지는 기본운임만)</label><input class="input num" id="tfK" type="number" min="0" value="' + esc(t.baseKm) + '"></div>' +
+          '<div class="field"><label>표 금액 반올림 단위 (원)</label><input class="input num" id="tfU" type="number" min="1" value="' + esc(t.unit) + '"></div></div>' +
+          '<p class="hint" style="margin:-4px 0 10px">운임 = (기본운임 + (km − 기준 km) × km당 단가)을 단위로 반올림 · 비운 톤급은 이 타리프에 없어요(견적에 \'–\')</p>' +
+          '<div class="table-wrap"><table class="data" id="tfTons"><thead><tr><th>톤급</th><th>기본운임 (원)</th><th>km당 (원)</th></tr></thead><tbody>' +
+          tons.map(function (n) { var x = by[n] || {}; return '<tr data-t="' + esc(n) + '"><td>' + esc(n) + '</td><td><input class="input input-sm num" data-k="base" inputmode="numeric" value="' + esc(x.base == null ? '' : x.base) + '"></td><td><input class="input input-sm num" data-k="perKm" inputmode="numeric" value="' + esc(x.perKm == null ? '' : x.perKm) + '"></td></tr>'; }).join('') +
+          '</tbody></table></div>' +
+          '<details style="margin:10px 0"><summary class="small">엑셀에서 붙여넣기</summary><p class="hint">톤급 · 기본운임 · km당 세 칸(또는 기본운임 · km당 두 칸을 위 톤급 순서대로)</p><textarea class="input" id="tfPaste" rows="4"></textarea><button type="button" class="btn btn-sm" id="tfPasteGo" style="margin-top:6px">적용</button></details>') +
+        '<div class="qd-two"><label class="toggle small"><input type="checkbox" id="tfR"' + (t.opt.region ? ' checked' : '') + '><span class="track"></span>지역 할증 적용</label>' +
+        '<label class="toggle small"><input type="checkbox" id="tfD"' + (t.opt.downhill ? ' checked' : '') + '><span class="track"></span>하행 할증 적용</label></div>' +
+        (isDef ? '' : '<div class="qd-two" style="margin-top:12px"><div class="field"><label>최종 반올림 단위 (할증·특수운임 더한 뒤)</label><input class="input num" id="tfRU" type="number" min="1" value="' + esc(rnd.unit) + '"></div>' +
+          '<div class="field"><label>방식</label><select class="input" id="tfRM">' + [['round', '반올림'], ['ceil', '올림'], ['floor', '내림']].map(function (m) { return '<option value="' + m[0] + '"' + (rnd.mode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></div></div>' +
+          '<div class="field"><label>미리보기 km</label><input class="input" id="tfPk" value="10, 50, 100, 300"></div><div id="tfPrev" class="table-wrap"></div>'),
+      foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="tfSave">저장</button>',
+      onMount: function (m, close) {
+        function read() {
+          var out = { id: t.id, name: $('#tfN', m).value, opt: { region: $('#tfR', m).checked, downhill: $('#tfD', m).checked } };
+          if (isDef) return out;
+          out.baseKm = Number($('#tfK', m).value); out.unit = Number($('#tfU', m).value);
+          out.opt.round = { unit: Number($('#tfRU', m).value), mode: $('#tfRM', m).value };
+          out.tons = $$('#tfTons tbody tr', m).map(function (tr) {
+            var v = function (k) { var s = String($('[data-k="' + k + '"]', tr).value).replace(/[^0-9.]/g, ''); return s === '' ? '' : Number(s); };
+            return { name: tr.dataset.t, base: v('base'), perKm: v('perKm') };
+          }).filter(function (x) { return x.base !== ''; });
+          return out;
+        }
+        function preview() {
+          if (isDef) return;
+          var d = read(), kms = String($('#tfPk', m).value).split(/[,\s]+/).map(Number).filter(function (k) { return k >= 1; }).slice(0, 8);
+          $('#tfPrev', m).innerHTML = d.tons.length && kms.length ? '<table class="data"><thead><tr><th>km</th>' + d.tons.map(function (x) { return '<th>' + esc(x.name) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+            kms.map(function (k) { return '<tr><td>' + k + '</td>' + d.tons.map(function (x) { return '<td class="num">' + won(joilFormulaPrice(x.base, Number(x.perKm) || 0, k, d.baseKm || 0, d.unit || 100)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>'
+            : '<p class="hint">톤급 금액을 넣으면 여기서 km별 운임을 미리 볼 수 있어요 (할증·특수운임 빼고)</p>';
+        }
+        if (!isDef) {
+          m.addEventListener('input', function (e) { if (e.target.id !== 'tfPaste') preview(); });
+          preview();
+          $('#tfPasteGo', m).onclick = function () {
+            var lines = $('#tfPaste', m).value.split(/\r?\n/).filter(function (l) { return l.trim(); }), rows = $$('#tfTons tbody tr', m), n = 0, i = 0;
+            lines.forEach(function (l) {
+              var c = l.split(/\t|,|\|/).map(function (x) { return x.trim(); }), tr = null;
+              if (c.length >= 3) tr = rows.filter(function (r) { return r.dataset.t === c[0]; })[0];
+              else if (c.length === 2) tr = rows[i++];
+              if (!tr) return;
+              var nums = c.slice(-2).map(function (x) { return x.replace(/[^0-9.]/g, ''); });
+              if (nums[0] === '') return;
+              $('[data-k="base"]', tr).value = nums[0]; $('[data-k="perKm"]', tr).value = nums[1]; n++;
+            });
+            preview(); toast(n + '개 톤급을 채웠어요.');
+          };
+        }
+        $('#tfSave', m).onclick = function () {
+          var btn = this; busy(btn, true, '저장 중…');
+          api('admin.tariffs', { op: 'save', tariff: read() }).then(function (r) { a.tfs = r; state.tariffs = null; state.calc.result = null; close(); toast('타리프를 저장했어요.'); drawTariffList(); })
+            .catch(function (err) { busy(btn, false); toast(err.message, 'err'); });
+        };
+      }
+    });
   }
 
   function openTariffPaste() {
@@ -4634,8 +4794,8 @@
     fill: function (c) { return { type: 'pattern', pattern: 'solid', fgColor: { argb: c } }; },
     col: function (n) { var s = ''; n++; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
   };
-  function xlRoundFormula(expr) {
-    var pr = (state.pub && state.pub.priceRounding) || { unit: 1000, mode: 'round' };
+  function xlRoundFormula(expr, rd) {
+    var pr = rd || (state.pub && state.pub.priceRounding) || { unit: 1000, mode: 'round' };
     var u = Number(pr.unit) || 1, fn = pr.mode === 'ceil' ? 'ROUNDUP' : pr.mode === 'floor' ? 'ROUNDDOWN' : 'ROUND';
     return u === 1 ? fn + '(' + expr + ',0)' : fn + '((' + expr + ')/' + u + ',0)*' + u;
   }
@@ -4667,8 +4827,8 @@
       ws.getCell(1, 1).value = opts.title || '운임 견적 (내부 검산용)';
       ws.getCell(1, 1).font = { size: 15, bold: true };
       ws.mergeCells(2, 1, 2, lastCol + 1);
-      var pr = (state.pub && state.pub.priceRounding) || { unit: 1000, mode: 'round' };
-      ws.getCell(2, 1).value = '톤수 칸 = 기본타리프(' + TS + ' 시트) + 기본타리프 × 하행 + 지역할증' + (sps.length ? ' + 특수운임(1=적용, ' + SS + ' 시트)' : '') + ' → ' + won(pr.unit) + '원 단위 ' + (pr.mode === 'ceil' ? '올림' : pr.mode === 'floor' ? '내림' : '반올림') +
+      var r0 = (items.filter(function (x) { return x.result; })[0] || {}).result || {}, pr = r0.rounding || (state.pub && state.pub.priceRounding) || { unit: 1000, mode: 'round' };
+      ws.getCell(2, 1).value = (r0.tariff && r0.tariff.name ? '[' + r0.tariff.name + '] ' : '') + '톤수 칸 = 기본타리프(' + TS + ' 시트) + 기본타리프 × 하행 + 지역할증' + (sps.length ? ' + 특수운임(1=적용, ' + SS + ' 시트)' : '') + ' → ' + won(pr.unit) + '원 단위 ' + (pr.mode === 'ceil' ? '올림' : pr.mode === 'floor' ? '내림' : '반올림') +
         ' + 행 조정 + 열 조정(3행) · 칸을 고치면 합계가 다시 계산됩니다 · 노란 칸은 직접 입력한 금액 · ' + (opts.when || today()) + ' ' + (opts.who || state.user.name);
       ws.getCell(2, 1).font = { size: 9.5, color: { argb: XL.muted } };
       wt.getCell(1, 1).value = '기본 타리프 (할증 전 단가 · 견적 시트의 수식이 이 값을 씁니다)';
@@ -4738,7 +4898,7 @@
             fc.font = { bold: true }; fc.fill = XL.fill('FFFFE08A'); fc.note = '직접 입력한 금액 (계산값 ' + won(adjCalc(adj, row.no, t, x.total)) + ')';
             return;
           }
-          var c = put(ws, col, { formula: xlRoundFormula(T + '+ROUND(' + T + '*' + H + ',0)+' + G + spx) + '+$' + XL.col(rowAdjCol) + R + '+' + XL.col(col) + '$3', result: adjPrice(adj, row.no, t, x.total) }, '#,##0');
+          var c = put(ws, col, { formula: xlRoundFormula(T + '+ROUND(' + T + '*' + H + ',0)+' + G + spx, r.rounding) + '+$' + XL.col(rowAdjCol) + R + '+' + XL.col(col) + '$3', result: adjPrice(adj, row.no, t, x.total) }, '#,##0');
           c.font = { bold: true };
         });
         var ra = put(ws, rowAdjCol, adj.rows[row.no] || 0, '#,##0;-#,##0;"–"'); ra.fill = XL.fill(XL.note);
@@ -4890,9 +5050,9 @@
       note: pref.note != null ? pref.note : (state.pub.quoteFooter || ''),
       car: pref.car || '', trip: pref.trip === '왕복' ? '왕복' : '편도', terms: pref.terms || [], cargo: {}, mixN: '', mixP: ''
     };
-    var one = src.type === '단건';
+    var one = src.type === '단건', tf = ok[0].result.tariff;
     modal({
-      eyebrow: '견적서', title: '견적서 만들기 · ' + (src.type === '대량' ? won(ok.length) + '개 경로' : '1개 경로'),
+      eyebrow: '견적서' + (tf ? ' · 타리프 ' + (tf.name || tariffName(tf.id)) : ''), title: '견적서 만들기 · ' + (src.type === '대량' ? won(ok.length) + '개 경로' : '1개 경로'),
       body:
         '<div class="field"><label>공급자 (보내는 사업자)</label><div class="segmented" id="qdBiz">' + BIZ_LIST.map(function (b) { return '<button type="button" data-v="' + b + '" class="' + (o.biz === b ? 'on' : '') + '">' + b + '</button>'; }).join('') + '</div></div>' +
         '<div class="qd-two"><div class="field"><label>받는 곳 (거래처)</label><input class="input" id="qdTo" value="' + esc(o.to) + '" placeholder="예) (주)○○○ 물류팀"></div>' +
@@ -6890,7 +7050,8 @@
     $('#ctAdd').onclick = function () { editCust({}); };
     loadCusts().then(function () { if (state.view === 'custs' && !cs.sel) draw(); }).catch(function (err) { $('#ctList').innerHTML = '<div class="card"><p class="err-text" style="margin:0">' + esc(err.message) + '</p></div>'; });
   }
-  function editCust(c) {
+  function editCust(c) { ensureTariffs().then(function () { editCust0(c); }); }
+  function editCust0(c) {
     var staffNames = state.cal.data ? state.cal.data.users.map(function (u) { return u.name; }) : [];
     var f = function (id, label, v, ph, type) { return '<div class="field"><label>' + label + '</label><input class="input" id="' + id + '"' + (type ? ' type="' + type + '"' : '') + ' value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '"></div>'; };
     modal({ eyebrow: '거래처', title: c.id ? c.name + ' 수정' : '거래처 추가', wide: true,
@@ -6900,12 +7061,15 @@
         '<div class="qd-two">' + f('cfC', '거래처 담당자', c.contact, '예) 박과장') + f('cfP', '연락처', c.phone, '010-0000-0000') + '</div>' +
         '<div class="qd-two">' + f('cfE', '이메일', c.email, '') + f('cfPay', '결제 조건', c.payment, '예) 월말 마감 익월 말 현금') + '</div>' +
         '<div class="qd-two">' + f('cfS', '계약 시작일', c.start, '', 'date') + f('cfEnd', '계약 만료일 (30일 전부터 알림)', c.end, '', 'date') + '</div>' +
+        '<div class="field"><label>기본 타리프 <span class="muted">(견적 화면에서 이 거래처를 고르면 이 타리프로)</span></label><select class="input" id="cfT"><option value="">전사 기본 따름</option>' +
+          ((state.tariffs && state.tariffs.tariffs) || []).map(function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === c.tariff ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') +
+          (c.tariff && !(state.tariffs && state.tariffs.tariffs.some(function (t) { return t.id === c.tariff; })) ? '<option value="' + esc(c.tariff) + '" selected>' + esc(tariffName(c.tariff)) + '</option>' : '') + '</select></div>' +
         '<div class="field"><label>메모</label><textarea class="input memo" id="cfM" maxlength="3000">' + esc(c.memo || '') + '</textarea></div>',
       foot: (c.id ? '<button class="btn btn-danger btn-sm" id="cfDel" style="margin-right:auto">삭제</button>' : '') + '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="cfSave">저장</button>',
       onMount: function (m, close) {
         $('#cfSave', m).onclick = function () {
           var btn = this; busy(btn, true, '저장 중…');
-          var v = { name: $('#cfN', m).value, aliases: $('#cfA', m).value, biz: $('#cfB', m).value, owner: $('#cfO', m).value, contact: $('#cfC', m).value, phone: $('#cfP', m).value, email: $('#cfE', m).value, payment: $('#cfPay', m).value, start: $('#cfS', m).value, end: $('#cfEnd', m).value, memo: $('#cfM', m).value };
+          var v = { name: $('#cfN', m).value, aliases: $('#cfA', m).value, biz: $('#cfB', m).value, owner: $('#cfO', m).value, contact: $('#cfC', m).value, phone: $('#cfP', m).value, email: $('#cfE', m).value, payment: $('#cfPay', m).value, start: $('#cfS', m).value, end: $('#cfEnd', m).value, memo: $('#cfM', m).value, tariff: $('#cfT', m).value };
           api('custs.save', { id: c.id || '', cust: v }).then(function (r) { state.custs = r.custs; close(); toast('저장했어요.'); var cs = state.custView = state.custView || { q: '' }; cs.sel = r.id; if (state.view === 'custs') renderCustDetail(); else { state.view = 'custs'; render(); } })
             .catch(function (err) { busy(btn, false); toast(err.message, 'err'); });
         };
@@ -6914,13 +7078,14 @@
   }
   function renderCustDetail() {
     syncRoute();
+    if (!state.tariffs) ensureTariffs().then(function () { if (state.view === 'custs' && state.custView && state.custView.sel) renderCustDetail(); });
     var cs = state.custView, c = (state.custs || []).filter(function (x) { return x.id === cs.sel; })[0];
     if (!c) { cs.sel = ''; return renderCusts(); }
     var row = function (k, v) { return v ? '<div><span class="muted small">' + k + '</span><b>' + v + '</b></div>' : ''; };
     $('#main').innerHTML = '<div class="row-between" style="margin-bottom:14px;flex-wrap:wrap;gap:8px"><button class="btn btn-sm" id="cdBack">← 거래처</button><div class="actions">' + (can('analysis') ? '<button class="btn btn-sm" id="cdAn">실적 상세</button>' : '') + '<button class="btn btn-sm" id="cdQuote">＋ 견적 요청 등록</button><button class="btn btn-sm btn-primary" id="cdEdit">수정</button></div></div>' +
       '<div class="card"><div class="row-between" style="flex-wrap:wrap;gap:10px"><div><div class="eyebrow">Customer · 거래처</div><h2>' + esc(c.name) + ' ' + custBadge(c) + '</h2>' + (c.aliases.length ? '<p class="muted small" style="margin:2px 0 0">같은 업체: ' + esc(c.aliases.join(', ')) + '</p>' : '') + '</div></div>' +
       '<div class="cust-info">' + row('우리 사업자', esc(c.biz)) + row('담당 직원', esc(c.owner)) + row('거래처 담당자', esc(c.contact)) + row('연락처', c.phone ? '<a href="tel:' + esc(c.phone.replace(/[^\d+]/g, '')) + '">' + esc(c.phone) + '</a>' : '') + row('이메일', c.email ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>' : '') +
-      row('계약 기간', (c.start || c.end) ? esc((c.start || '?') + ' ~ ' + (c.end || '?')) : '') + row('결제 조건', esc(c.payment)) + '</div>' +
+      row('계약 기간', (c.start || c.end) ? esc((c.start || '?') + ' ~ ' + (c.end || '?')) : '') + row('결제 조건', esc(c.payment)) + row('기본 타리프', c.tariff ? esc(tariffName(c.tariff)) : '') + '</div>' +
       (c.memo ? '<div class="cust-memo">' + esc(c.memo) + '</div>' : '') + '<p class="hint" style="margin:10px 0 0">수정 ' + esc(c.by) + ' · ' + esc(c.at) + '</p></div>' +
       '<div class="cust-sec" id="cdLinks"><div class="card muted"><span class="spinner dark"></span> 관련 기록 모으는 중…</div></div>';
     $('#cdBack').onclick = function () { cs.sel = ''; renderCusts(); };
