@@ -39,7 +39,7 @@
   })();
   function dieselStatus() { return { count: dieselRows.length, first: dieselRows[0][0], last: dieselRows[dieselRows.length - 1][0], lastPrice: dieselRows[dieselRows.length - 1][1], triggerOn: false, hasKey: !!store.keys.opinet }; } // 분석 데이터는 용량이 커서 메모리에만 (새로고침하면 사라짐)
   function permsOf(u) { return u.role === 'admin' ? ['quote', 'analysis', 'search', 'track', 'admin'] : u.role === 'partner' ? ['dispatch'] : (u.perms || ['quote']); }
-  function needPerm(me, p) { if (me.perms.indexOf(p) === -1) fail(p === 'analysis' ? '분석 메뉴 권한이 없습니다. 관리자에게 요청하세요.' : p === 'track' ? '차량 위치 권한이 없습니다. 관리자에게 요청하세요.' : '견적 메뉴 권한이 없습니다. 관리자에게 요청하세요.'); }
+  function needPerm(me, p) { if (me.perms.indexOf(p) === -1) fail(p === 'analysis' ? '분석 메뉴 권한이 없습니다. 관리자에게 요청하세요.' : p === 'search' ? '배차검색 권한이 없습니다. 관리자에게 요청하세요.' : p === 'track' ? '차량 위치 권한이 없습니다. 관리자에게 요청하세요.' : '견적 메뉴 권한이 없습니다. 관리자에게 요청하세요.'); }
 
   function loadSessions() { try { return JSON.parse(sessionStorage.getItem('joil-demo-sessions') || '{}'); } catch (e) { return {}; } }
   function saveSessions() { try { sessionStorage.setItem('joil-demo-sessions', JSON.stringify(sessions)); } catch (e) { /* 무시 */ } }
@@ -425,6 +425,27 @@
         .filter(function (x) { return x[0] >= req.from && x[0] <= req.to && (!gq || [x[1], x[2], x[3], x[6], x[7], x[9]].join('|').replace(/\s/g, '').indexOf(gq) !== -1); })
         .map(function (x) { var o = { date: x[0], cust: x[1], src: x[2], dst: x[3], kg: x[4], car: x[6], driver: x[7], phone: x[8], note: x[9], msg: x[10] }; if (gm) o.amount = x[5]; return o; });
       return { rows: gr, more: false, money: gm, last: gd + ' 23:00', lastDate: gd };
+    }
+    if (/^search\.drv/.test(req.action)) { // 배차검색 기사 메모(024 · core.js sdMemo 등과 같은 응답): 오늘 전화완료·기사 비고
+      needPerm(me, 'search');
+      var sdf = load(); if (sdf) { store.drvMemo = sdf.drvMemo || {}; store.drvCalls = sdf.drvCalls || []; } // 다른 창에서 누른 것도 보이게
+      var sdd = today().slice(0, 10), sdk = function (k) { return String(k == null ? '' : k).replace(/\s+/g, '').slice(0, 60); }, sdm = store.drvMemo || (store.drvMemo = {}), sdc = store.drvCalls || (store.drvCalls = []);
+      var sdLive = function (k) { return sdc.filter(function (x) { return x.key === k && x.date === sdd && !x.undoneAt; }).pop(); };
+      if (req.action === 'search.drvMemo') {
+        var sn = {}, sc = {}; (req.keys || []).map(sdk).forEach(function (k) { if (sdm[k] && sdm[k].note) sn[k] = { note: sdm[k].note, by: sdm[k].by, at: sdm[k].at }; var c = sdLive(k); if (c) sc[k] = { at: c.at.slice(11, 16), by: c.by }; });
+        return { notes: sn, calls: sc, today: sdd };
+      }
+      var sk = sdk(req.key); if (!sk) fail('기사를 찾을 수 없어요.');
+      if (req.action === 'search.drvCall') {
+        if (req.undo) { sdc.forEach(function (x) { if (x.key === sk && x.date === sdd && !x.undoneAt) { x.undoneAt = today(); x.undoneBy = me.name; } }); save(); return { key: sk, call: null, today: sdd }; }
+        var had = sdLive(sk); if (!had) { had = { key: sk, date: sdd, at: today(), by: me.name, name: String(req.name || '') }; sdc.push(had); save(); }
+        return { key: sk, call: { at: had.at.slice(11, 16), by: had.by }, today: sdd };
+      }
+      if (req.action === 'search.drvNote') {
+        var nt = String(req.note == null ? '' : req.note).trim().slice(0, 500);
+        sdm[sk] = { note: nt, by: me.name, at: today(), name: String(req.name || ''), car: String(req.car || ''), phone: String(req.phone || '') }; save();
+        return { key: sk, note: nt ? { note: nt, by: me.name, at: today() } : null };
+      }
     }
     switch (req.action) {
       case 'work.list': case 'work.stamp': case 'work.op': var wf = load(); if (wf) { store.work = wf.work || []; store.workStamp = wf.workStamp || {}; } // 다른 창(폰 대신)에서 적은 것도 보이게

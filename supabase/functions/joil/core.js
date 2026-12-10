@@ -25,7 +25,7 @@ export var ACTIONS = ['login', 'me', 'logout', 'changePassword', 'publicSettings
   'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.stamp', 'dispatch.tabs', 'dispatch.tabsSave', 'dispatch.import', 'dispatch.save', 'dispatch.deleteOrders', 'dispatch.note', 'dispatch.copyOrders', 'dispatch.moveOrders', 'dispatch.editOrder',
   'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
   'loading.list', 'loading.save', 'loading.delete', 'loading.photo', 'loading.photoAdd', 'loading.photoCap', 'loading.photoDelete', 'drivers.list', 'drivers.save', 'drivers.delete', 'dest.list', 'dest.save', 'loading.bulk', 'drivers.bulk', 'dispatch.history', 'admin.audit', 'dispatch.search',
-  'notice.list', 'notice.save', 'notice.delete', 'inq.list', 'inq.save', 'inq.delete', 'owners.list', 'owners.save', 'owners.delete', 'work.list', 'work.stamp', 'work.op', 'admin.usage', 'admin.routes', 'admin.routeRefetch', 'gen.sync', 'gen.search', 'gen.key'].concat(portActions());
+  'notice.list', 'notice.save', 'notice.delete', 'inq.list', 'inq.save', 'inq.delete', 'owners.list', 'owners.save', 'owners.delete', 'work.list', 'work.stamp', 'work.op', 'admin.usage', 'admin.routes', 'admin.routeRefetch', 'gen.sync', 'gen.search', 'gen.key', 'search.drvMemo', 'search.drvCall', 'search.drvNote'].concat(portActions());
 /** 진짜 표로 옮긴 영역 (012): 액션 앞부분 → 시트 이름. props 'MOVED_시트'가 있을 때만 이 서버가 맡아요(없으면 gas.js 가 시트 그대로) */
 export var MOVED = { 'notice.': '공지', 'inq.': '문의기록', 'owners.': '업무담당', 'work.': '업무기록' };
 // 화면이 아무 설정도 안 옮겼을 때 쓰는 기본 공개 설정 (Calc.js joilDefaultSettings 에서 뽑은 것 · 옮기기 도구가 실제 값을 props.PUBLIC_SETTINGS 에 넣어요)
@@ -809,6 +809,34 @@ export function makeServer(sql, opts) {
     await propSet(sql, 'GEN_KEY_HASH', await sha256hex(key));
     return { key: key };
   }
+  /* ── 배차검색 기사 메모 (024): 오늘 전화완료(그날만 보임 · 기록은 남음)·기사 비고(계속 남음) — 기사 키는 화면 srDrvKey 와 같은 것 ── */
+  function sdKey(k) { return String(k == null ? '' : k).replace(/\s+/g, '').slice(0, 60); }
+  function sdInfo(req) { return { name: String(req.name || '').slice(0, 40), car: String(req.car || '').slice(0, 40), phone: String(req.phone || '').slice(0, 40) }; }
+  /** 키 목록 → { notes: {키: {note, by, at}}, calls: {키: {at 'HH:mm', by}}, today } */
+  async function sdMemo(req) {
+    var keys = (Array.isArray(req.keys) ? req.keys : []).map(sdKey).filter(Boolean).slice(0, 5000), today = ymd(), notes = {}, calls = {};
+    if (!keys.length) return { notes: notes, calls: calls, today: today };
+    (await Q(sql, "select key, note, note_by, note_at from drv_memo where key = any($1) and note <> ''", [keys])).forEach(function (r) { notes[r.key] = { note: r.note, by: r.note_by, at: r.note_at.slice(0, 16) }; });
+    (await Q(sql, "select distinct on (key) key, at, by from drv_calls where date = $1 and key = any($2) and undone_at = '' order by key, id desc", [today, keys])).forEach(function (r) { calls[r.key] = { at: r.at.slice(11, 16), by: r.by }; });
+    return { notes: notes, calls: calls, today: today };
+  }
+  /** 오늘 전화완료 (두 번 눌러도 한 줄) · undo = 오늘 것 취소(줄은 남기고 취소 시각만) */
+  async function sdCall(session, req) {
+    var key = sdKey(req.key), today = ymd(), who = session.name || session.id; if (!key) throw err('기사를 찾을 수 없어요.');
+    if (req.undo) { await Q(sql, "update drv_calls set undone_at = $3, undone_by = $4 where key = $1 and date = $2 and undone_at = ''", [key, today, nowTxt(), who]); return { key: key, call: null, today: today }; }
+    var had = (await Q(sql, "select at, by from drv_calls where key = $1 and date = $2 and undone_at = '' order by id desc limit 1", [key, today]))[0];
+    if (had) return { key: key, call: { at: had.at.slice(11, 16), by: had.by }, today: today };
+    var at = nowTxt();
+    await Q(sql, 'insert into drv_calls (key, date, at, by, name) values ($1, $2, $3, $4, $5)', [key, today, at, who, sdInfo(req).name]);
+    return { key: key, call: { at: at.slice(11, 16), by: who }, today: today };
+  }
+  /** 기사 비고 저장 (빈 값 = 지우기 · 적은 사람·시각은 남김) */
+  async function sdNote(session, req) {
+    var key = sdKey(req.key), note = String(req.note == null ? '' : req.note).trim().slice(0, 500), at = nowTxt(), who = session.name || session.id, f = sdInfo(req); if (!key) throw err('기사를 찾을 수 없어요.');
+    await Q(sql, "insert into drv_memo (key, name, car, phone, note, note_by, note_at) values ($1, $2, $3, $4, $5, $6, $7) on conflict (key) do update set note = excluded.note, note_by = excluded.note_by, note_at = excluded.note_at, name = case when excluded.name <> '' then excluded.name else drv_memo.name end, car = case when excluded.car <> '' then excluded.car else drv_memo.car end, phone = case when excluded.phone <> '' then excluded.phone else drv_memo.phone end",
+      [key, f.name, f.car, f.phone, note, who, at]);
+    return { key: key, note: note ? { note: note, by: who, at: at.slice(0, 16) } : null };
+  }
   /** 배차 화면: 그 날짜·탭의 출발·도착 기록 (위치 좌표는 지도 보기용) */
   async function dispEvents(cust, date) { cust = dispCust(cust); date = dispDate(date); return { events: (await Q(sql, 'select ' + EV_SEL + ' from drv_events where cust = $1 and date = $2 and undone_at is null order by no, at, id', [cust, date])).map(evRow) }; }
   async function drvUpload(req) {
@@ -864,6 +892,7 @@ export function makeServer(sql, opts) {
     }
     if (action === 'gen.search') { requirePerm(session, 'quote'); return genSearch(session, req); }
     if (action === 'gen.key') return genKey(session);
+    if (/^search\.drv/.test(action)) { requirePerm(session, 'search'); return action === 'search.drvMemo' ? sdMemo(req) : action === 'search.drvCall' ? sdCall(session, req) : action === 'search.drvNote' ? sdNote(session, req) : Promise.reject(err('알 수 없는 요청입니다: ' + action)); } // 배차검색 기사 메모(024)
     if (port.has(action)) return port.handle(action, session, req); // 옮긴 Code.js 영역 (port.js · 권한 확인도 거기서)
     if (/^dispatch\.|^loading\.|^drivers\.|^dest\.|^inq\.|^owners\./.test(action)) requirePerm(session, 'quote'); // Code.js QUOTE_ACTIONS 안의 배차 액션들 · 문의·업무담당
     switch (action) {

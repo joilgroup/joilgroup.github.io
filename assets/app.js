@@ -11,7 +11,7 @@
   var CFG = window.JOIL_CONFIG || {};
   var SB_ACTIONS = ['login', 'me', 'logout', 'changePassword', 'publicSettings', 'admin.listUsers', 'admin.createUser', 'admin.updateUser', 'admin.resetPassword',
     'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.stamp', 'dispatch.history', 'admin.audit', 'dispatch.search', 'dispatch.tabs', 'dispatch.tabsSave', 'dispatch.import', 'dispatch.save', 'dispatch.deleteOrders', 'dispatch.note', 'dispatch.copyOrders', 'dispatch.moveOrders', 'dispatch.editOrder',
-    'dispatch.events', 'dispatch.times', 'admin.routes', 'admin.routeRefetch', 'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
+    'dispatch.events', 'dispatch.times', 'search.drvMemo', 'search.drvCall', 'search.drvNote', 'admin.routes', 'admin.routeRefetch', 'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
     'loading.list', 'loading.save', 'loading.delete', 'loading.photo', 'loading.photoAdd', 'loading.photoCap', 'loading.photoDelete', 'drivers.list', 'drivers.save', 'drivers.delete', 'dest.list', 'dest.save', 'loading.bulk', 'drivers.bulk'];
   var SB_ROUTE = (function () {
     if (DEMO || !CFG.SB_FN) return '';
@@ -89,7 +89,7 @@
    * - 조회성 요청(READ)은 오류·지연 시 1번 자동 재시도, 같은 요청이 동시에 겹치면 하나로 합침
    * - 저장·변경 요청은 중복 실행을 막기 위해 재시도하지 않음
    */
-  var READ_ACTIONS = ['me', 'tariffs.list', 'admin.usage', 'dispatch.search', 'dispatch.history', 'admin.audit', 'track.list', 'track.route', 'publicSettings', 'dieselPrice', 'admin.bootstrap', 'admin.getSettings', 'admin.getTariff', 'admin.listUsers', 'admin.getLogs', 'admin.cacheInfo', 'history.list', 'history.get', 'quotes.list', 'quotes.get', 'analysis.index', 'analysis.load', 'analysis.accessLog', 'admin.dieselHistory', 'docs.list', 'docs.get', 'addr.list', 'companies', 'diesel.recent', 'info.diesel', 'info.news', 'info.weather', 'rates.list', 'rates.get', 'reqs.list', 'reqs.get', 'reqs.file', 'notes.list', 'cal.all', 'staff.list', 'notice.list', 'custs.list', 'weekly.get', 'stock.quotes', 'stock.search', 'stock.chart', 'manual.list', 'manual.file', 'inq.list', 'owners.list', 'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.tabs', 'loading.list', 'dispatch.rates', 'dispatch.geo', 'dispatch.receipt', 'drivers.list', 'dispatch.map', 'work.list', 'work.stamp'];
+  var READ_ACTIONS = ['me', 'tariffs.list', 'search.drvMemo', 'admin.usage', 'dispatch.search', 'dispatch.history', 'admin.audit', 'track.list', 'track.route', 'publicSettings', 'dieselPrice', 'admin.bootstrap', 'admin.getSettings', 'admin.getTariff', 'admin.listUsers', 'admin.getLogs', 'admin.cacheInfo', 'history.list', 'history.get', 'quotes.list', 'quotes.get', 'analysis.index', 'analysis.load', 'analysis.accessLog', 'admin.dieselHistory', 'docs.list', 'docs.get', 'addr.list', 'companies', 'diesel.recent', 'info.diesel', 'info.news', 'info.weather', 'rates.list', 'rates.get', 'reqs.list', 'reqs.get', 'reqs.file', 'notes.list', 'cal.all', 'staff.list', 'notice.list', 'custs.list', 'weekly.get', 'stock.quotes', 'stock.search', 'stock.chart', 'manual.list', 'manual.file', 'inq.list', 'owners.list', 'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.tabs', 'loading.list', 'dispatch.rates', 'dispatch.geo', 'dispatch.receipt', 'drivers.list', 'dispatch.map', 'work.list', 'work.stamp'];
   var TIMEOUT_MS = 30000, SAVE_TIMEOUT_MS = 45000; // 저장은 서버에서 끝까지 돌아서, 화면이 먼저 포기하면 '실패'로 보이지만 실제로는 저장돼요 → 더 기다려요
   var inflight = {};
 
@@ -131,7 +131,7 @@
   function retryable(msg) { var e = new Error(msg); e.retry = true; return e; }
 
   /* 서버가 늦을 때: 5초 넘게 기다리면 화면 아래에 '기다리는 중' 안내 · 끝내 응답이 없으면 '다시 시도' (뒤에서 도는 확인 요청은 조용히) */
-  var NET_QUIET = /^(dispatch\.stamp|track\.list|info\.|stock\.|dieselPrice|diesel\.recent|publicSettings)$/, netSlow = 0, netFail = false, netFails = {};
+  var NET_QUIET = /^(dispatch\.stamp|search\.drvMemo|track\.list|info\.|stock\.|dieselPrice|diesel\.recent|publicSettings)$/, netSlow = 0, netFail = false, netFails = {};
   function netBar() {
     var el = document.getElementById('netBar');
     if (!netSlow && !netFail) { if (el) el.remove(); return; }
@@ -7150,15 +7150,120 @@
     out.sort(function (a, b) { return a[C.date] < b[C.date] ? 1 : a[C.date] > b[C.date] ? -1 : 0; });
     return { rows: out, active: conds.length > 0 };
   }
+  /* 이 구간을 간 기사 · 요일별 (+ 오늘 전화완료·기사 비고 · 서버 024 search.drv*) */
+  var SR_WD = ['월', '화', '수', '목', '금', '토', '일'];
+  /** 기사 구분 키: 전화번호 숫자 → 없으면 차량번호(띄어쓰기 뺌) → 없으면 기사명 (서버 core.js sdKey 와 같게 띄어쓰기 빼고 60자) */
+  function srDrvKey(r) { var p = String(r[C.phone] || '').replace(/\D/g, ''); return (p || String(r[C.car] || '').replace(/\s+/g, '') || String(r[C.driver] || '').replace(/\s+/g, '')).slice(0, 60); }
+  function kstYmd() { return new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10); }
+  /** 받아 둔 전화완료·비고 (ok false = 서버가 예전이라 못 받음 → 그 칸만 숨김) · 한국 날짜가 바뀌면 새로 */
+  function srMemo() { var st = srState(); if (!st.memo || st.memo.day !== kstYmd()) st.memo = { day: kstYmd(), notes: {}, calls: {}, got: {} }; return st.memo; }
+  function srDrivers(rows) {
+    var by = {}, list = [];
+    rows.forEach(function (r) {
+      var k = srDrvKey(r); if (!k) return;
+      var g = by[k]; if (!g) { g = by[k] = { key: k, name: String(r[C.driver] || ''), car: String(r[C.car] || ''), phone: String(r[C.phone] || ''), n: 0, wd: [0, 0, 0, 0, 0, 0, 0] }; list.push(g); } // 최신순이라 처음 본 이름·차량이 가장 최근 것
+      if (!g.name && r[C.driver]) g.name = String(r[C.driver]);
+      if (!g.car && r[C.car]) g.car = String(r[C.car]);
+      g.n++; var d = String(r[C.date]); if (/^\d{4}-\d\d-\d\d$/.test(d)) g.wd[(dDow(d) + 6) % 7]++;
+    });
+    return list.sort(function (a, b) { return b.n - a.n; });
+  }
+  /** 요일 특징: 한 요일이 가장 많으면 'O요일 많음' · 4번 넘게 갔는데 월~금 중 1~2요일만 0이면 'O 안 감' */
+  function srWdTip(g) {
+    var mx = Math.max.apply(null, g.wd), top = g.wd.filter(function (v) { return v === mx; }).length, out = [];
+    if (g.n >= 3 && mx >= 2 && top === 1) out.push(SR_WD[g.wd.indexOf(mx)] + '요일 많음');
+    var zero = SR_WD.slice(0, 5).filter(function (x, i) { return !g.wd[i]; });
+    if (g.n >= 4 && zero.length && zero.length <= 2) out.push(zero.join('·') + ' 안 감');
+    return out.join(' · ');
+  }
+  function srWdCell(v, mx) {
+    if (!v) return '<td class="sr-wd">·</td>';
+    var a = Math.round(18 + 72 * v / (mx || 1));
+    return '<td class="sr-wd" style="background:color-mix(in srgb, var(--sr-blue) ' + a + '%, transparent)' + (a > 55 ? ';color:#fff' : '') + '">' + v + '</td>';
+  }
+  function srNoteNeg(t) { return /안\s*(감|간|가|함|해|됨|돼)|금지|블랙|(^|\s)[xX✕×](\s|$)/.test(t); }
+  function srDrvCard(drv, mo) {
+    var st = srState(); if (!drv.length) return '';
+    var lim = st.drvLimit || 30, show = drv.slice(0, lim), on = mo.ok !== false, mx = 0;
+    drv.forEach(function (g) { g.wd.forEach(function (v) { if (v > mx) mx = v; }); });
+    return '<div class="card sr-drv" id="srDrv" style="margin-bottom:16px"><div class="row-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px"><h3 style="margin:0">이 구간을 간 기사 · 요일별 <span class="muted small">' + won(drv.length) + '명 · 많이 간 순</span></h3>' +
+      '<span class="hint" style="margin:0">줄을 누르면 아래 검색 결과에서 그 기사 줄을 색칠해요</span></div>' +
+      '<div class="bulk-table"><table class="data bulk sr-dt"><thead><tr><th class="left">기사</th><th>횟수</th>' + SR_WD.map(function (w, i) { return '<th class="sr-wd' + (i > 4 ? ' sr-we' : '') + '">' + w + '</th>'; }).join('') + '<th class="left">요일 특징</th>' +
+      (on ? '<th class="left">오늘 전화</th><th class="left">비고</th>' : '') + '</tr></thead><tbody>' +
+      show.map(function (g) {
+        var c = on && mo.calls[g.key], nt = on && mo.notes[g.key], wait = on && !mo.got[g.key];
+        return '<tr class="click' + (st.pick === g.key ? ' sr-hit' : '') + '" data-dk="' + esc(g.key) + '"><td class="left"><b>' + esc(g.name || '(이름 없음)') + '</b>' + (g.car ? ' <small class="muted">' + esc(g.car) + '</small>' : '') + '</td><td class="num"><b>' + g.n + '</b></td>' +
+          g.wd.map(function (v) { return srWdCell(v, mx); }).join('') + '<td class="left small">' + esc(srWdTip(g)) + '</td>' +
+          (on ? '<td class="left nowrap">' + (wait ? '<span class="muted small">…</span>' : c ? '<button type="button" class="sr-call done" data-call="' + esc(g.key) + '" title="다시 누르면 취소">📞 전화완료 ' + esc(c.at) + ' · ' + esc(c.by) + '</button>' : '<button type="button" class="btn btn-sm sr-call" data-call="' + esc(g.key) + '">📞 전화완료</button>') + '</td>' +
+            '<td class="left sr-note' + (nt && srNoteNeg(nt.note) ? ' neg' : '') + '" data-note="' + esc(g.key) + '"' + (nt ? ' title="' + esc(nt.by + ' · ' + nt.at) + '"' : '') + '>' + (wait ? '' : nt ? esc(nt.note) : '<span class="muted small">+ 비고</span>') + '</td>' : '') + '</tr>';
+      }).join('') + '</tbody></table></div>' +
+      (drv.length > show.length ? '<div style="text-align:center;margin-top:8px"><button class="btn btn-sm" id="srDrvMore">더 보기 (' + won(drv.length - show.length) + '명 남음)</button></div>' : '') +
+      '<p class="hint sr-legend" style="margin:8px 0 0"><span><i style="background:color-mix(in srgb, var(--sr-blue) 25%, transparent)"></i>가끔</span><span><i style="background:color-mix(in srgb, var(--sr-blue) 55%, transparent)"></i>자주</span><span><i style="background:var(--sr-blue)"></i>가장 많이</span> · 칸 숫자 = 그 요일에 간 횟수' +
+      (on ? ' · 전화완료는 오늘만 보여요 · 비고는 기사마다 계속 남아요' : '') + '</p></div>';
+  }
+  /** 보이는 기사들의 전화완료·비고를 서버에서 (아직 안 받은 키만 · 실패하면 그 칸만 숨김) */
+  function srMemoLoad(drv) {
+    var st = srState(), mo = srMemo(); if (mo.ok === false || mo.loading) return;
+    var keys = drv.slice(0, st.drvLimit || 30).map(function (g) { return g.key; }).concat(drv.map(function (g) { return g.key; })).filter(function (k, i, a) { return !mo.got[k] && a.indexOf(k) === i; }).slice(0, 2000);
+    if (!keys.length) return;
+    mo.loading = true;
+    api('search.drvMemo', { keys: keys }).then(function (r) {
+      mo.loading = false; if (st.memo !== mo) return;
+      keys.forEach(function (k) { mo.got[k] = 1; });
+      Object.keys(r.notes || {}).forEach(function (k) { mo.notes[k] = r.notes[k]; });
+      Object.keys(r.calls || {}).forEach(function (k) { mo.calls[k] = r.calls[k]; });
+      if (state.view === 'search') srPaint();
+    }, function () { mo.loading = false; mo.ok = false; if (state.view === 'search') srPaint(); });
+  }
+  function srDrvBind(box, drv) {
+    var st = srState(), mo = srMemo(), card = $('#srDrv', box); if (!card) return;
+    var byKey = {}; drv.forEach(function (g) { byKey[g.key] = g; });
+    var more = $('#srDrvMore', card); if (more) more.onclick = function () { st.drvLimit = (st.drvLimit || 30) + 50; srPaint(); };
+    $$('tr[data-dk]', card).forEach(function (tr) {
+      tr.onclick = function (e) { if (e.target.closest('button, input, .sr-note')) return; st.pick = st.pick === tr.dataset.dk ? '' : tr.dataset.dk; srPaint(); };
+    });
+    $$('[data-call]', card).forEach(function (b) {
+      b.onclick = function () {
+        var k = b.dataset.call, g = byKey[k] || {}, undo = !!mo.calls[k];
+        if (undo && !confirm((g.name || '이 기사') + ' 오늘 전화완료를 취소할까요?')) return;
+        busy(b, true, '…');
+        api('search.drvCall', { key: k, undo: undo, name: g.name, car: g.car, phone: g.phone }).then(function (r) {
+          if (r.call) mo.calls[k] = r.call; else delete mo.calls[k];
+          srPaint();
+        }).catch(function (err) { busy(b, false); toast(err.message, 'err'); });
+      };
+    });
+    $$('[data-note]', card).forEach(function (td) {
+      td.onclick = function () {
+        if ($('input', td) || !mo.got[td.dataset.note]) return;
+        var k = td.dataset.note, g = byKey[k] || {}, cur = mo.notes[k] ? mo.notes[k].note : '', done = false;
+        td.innerHTML = '<input class="input input-sm sr-note-in" maxlength="500" placeholder="예) 금요일 안 감 · 엔터로 저장">';
+        var inp = $('input', td); inp.value = cur; inp.focus();
+        var fin = function (saveIt) {
+          if (done) return; done = true;
+          var v = inp.value.trim();
+          if (!saveIt || v === cur) return srPaint();
+          inp.disabled = true;
+          api('search.drvNote', { key: k, note: v, name: g.name, car: g.car, phone: g.phone }).then(function (r) {
+            if (r.note) mo.notes[k] = r.note; else delete mo.notes[k];
+            toast(v ? '비고를 저장했어요.' : '비고를 지웠어요.'); srPaint();
+          }).catch(function (err) { toast(err.message, 'err'); srPaint(); });
+        };
+        inp.onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fin(true); } else if (e.key === 'Escape') fin(false); };
+        inp.onblur = function () { fin(true); };
+      };
+    });
+  }
   function renderSearch() {
     var st = srState(), an = state.an;
+    st.memo = null; // 다른 직원이 누른 전화완료·비고를 새로 받게
     $('#main').innerHTML = '<div class="card info-head"><div><div class="eyebrow">Dispatch search · 배차검색</div><h2>배차검색</h2><p class="muted small" style="margin:4px 0 0">새 오더가 왔을 때 예전에 같은 구간을 얼마에, 어떤 차로 했는지 찾아봐요. 칸마다 일부만 넣어도 돼요.</p></div></div>' +
       '<form class="card sr-form" id="srForm" autocomplete="off"><div class="sr-grid">' + SR_FIELDS.map(function (x) {
         return '<label class="sr-f"><span>' + x[1] + (x[0] === 'weight' ? '<span class="sr-exact"><input type="checkbox" id="srExact"' + (st.exactW ? ' checked' : '') + '> 정확히</span>' : '') + '</span><input class="input" data-k="' + x[0] + '" value="' + esc(st.f[x[0]] || '') + '" placeholder="' + (x[0] === 'weight' && st.exactW ? '예) 1 → 1만 (11·1윙 제외)' : x[2]) + '"></label>';
       }).join('') + '</div><div class="sr-bar"><select class="input input-sm" id="srPeriod" style="width:auto">' + [['all', '전체 기간'], ['12', '최근 1년'], ['6', '최근 6개월'], ['3', '최근 3개월']].map(function (p) { return '<option value="' + p[0] + '"' + (st.period === p[0] ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select>' +
       '<span class="hint" style="margin:0">띄어쓰기로 여러 단어를 넣으면 모두 들어간 것만 · 전화번호는 숫자만 맞춰요</span><span class="spacer"></span><button type="button" class="btn btn-sm btn-ghost" id="srReset">초기화</button><button class="btn btn-sm btn-primary" type="submit">검색</button></div></form>' +
       '<div id="srOut" style="margin-top:16px"></div>';
-    var go = function () { st.limit = 200; drawSearch(); };
+    var go = function () { st.limit = 200; st.drvLimit = 30; drawSearch(); };
     var t;
     $$('#srForm [data-k]').forEach(function (inp) { inp.oninput = function () { st.f[inp.dataset.k] = inp.value; clearTimeout(t); t = setTimeout(go, 300); }; });
     $('#srForm').onsubmit = function (e) { e.preventDefault(); clearTimeout(t); go(); };
@@ -7174,11 +7279,19 @@
     syncRoute();
     var st = srState(), box = $('#srOut'); if (!box) return;
     if (!state.an.rows) return;
-    var months = anMonths(), res = srRun(), rows = res.rows;
+    var months = anMonths(), res = srRun();
     if (!res.active) {
+      st.res = null;
       box.innerHTML = '<div class="card empty"><div><h3>무엇을 찾을까요?</h3><p class="muted" style="margin:0">예) 상차지에 <b>평택</b>, 하차지에 <b>창원</b> → 평택에서 창원 간 배차만 나와요.<br>데이터: ' + won(state.an.rows.length) + '건 · ' + esc(months[0] || '') + ' ~ ' + esc(months[months.length - 1] || '') + ' (관리자 → 분석 데이터에 올린 월별 엑셀)</p></div></div>';
       return;
     }
+    st.res = res; srPaint();
+  }
+  /** 검색 결과(st.res)로 그리기 — 전화완료·비고를 받은 뒤엔 검색을 다시 하지 않고 이것만 */
+  function srPaint() {
+    var st = srState(), box = $('#srOut'), res = st.res; if (!box || !res) return;
+    var rows = res.rows, mo = srMemo(), drv = srDrivers(rows), memoOn = mo.ok !== false, picked = st.pick && drv.filter(function (g) { return g.key === st.pick; })[0];
+    if (!picked) st.pick = '';
     var cnt = rows.length, shown = rows.slice(0, st.limit);
     var money = function (v) { return v ? won(v) : '<span class="muted">–</span>'; };
     var hl = function (text, k) {
@@ -7187,21 +7300,23 @@
       var out = esc(v); terms.forEach(function (tm) { var i = v.toLowerCase().indexOf(tm.toLowerCase()); if (i !== -1) out = esc(v.slice(0, i)) + '<mark>' + esc(v.slice(i, i + tm.length)) + '</mark>' + esc(v.slice(i + tm.length)); });
       return out;
     };
-    box.innerHTML =
-      '<div class="card"><div class="row-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px"><h3 style="margin:0">검색 결과 <span class="muted small">' + won(cnt) + '건 · 최신순</span></h3>' +
+    box.innerHTML = srDrvCard(drv, mo) +
+      '<div class="card"><div class="row-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px"><h3 style="margin:0">검색 결과 <span class="muted small">' + won(cnt) + '건 · 최신순</span>' + (picked ? ' <span class="sr-pickon">' + esc(picked.name || picked.car || '기사') + ' 내역 색칠 중</span>' : '') + '</h3>' +
       '<button class="btn btn-sm" id="srX"' + (cnt ? '' : ' disabled') + '>엑셀 다운로드</button></div>' +
       (cnt ? '<div class="bulk-table" style="max-height:70vh"><table class="data bulk sr-tbl"><thead><tr><th class="left">날짜</th><th class="left">매출처</th><th class="left">상차지</th><th class="left">하차지</th><th class="left">중량</th><th>매입가</th><th>청구가</th><th>수익</th><th class="left">차량번호</th><th class="left">기사명</th><th class="left">전화</th><th class="left">비고</th></tr></thead><tbody>' +
         shown.map(function (r) {
-          var p = (r[C.sales] || 0) - (r[C.buys] || 0), d = String(r[C.date]);
-          return '<tr><td class="left nowrap">' + esc(d) + (/^\d{4}-\d\d-\d\d$/.test(d) ? '<small class="muted">(' + WD[dDow(d)] + ')</small>' : '') + '</td><td class="left">' + hl(r[C.disp] || r[C.cust], 'cust') + '</td>' +
+          var p = (r[C.sales] || 0) - (r[C.buys] || 0), d = String(r[C.date]), dk = srDrvKey(r), nt = memoOn && mo.notes[dk];
+          return '<tr' + (st.pick && dk === st.pick ? ' class="sr-hit"' : '') + '><td class="left nowrap">' + esc(d) + (/^\d{4}-\d\d-\d\d$/.test(d) ? '<small class="muted">(' + WD[dDow(d)] + ')</small>' : '') + '</td><td class="left">' + hl(r[C.disp] || r[C.cust], 'cust') + '</td>' +
             '<td class="left wrap">' + hl(r[C.from], 'from') + '</td><td class="left wrap">' + hl(r[C.to], 'to') + '</td><td class="left">' + hl(r[C.weight], 'weight') + '</td>' +
             '<td class="num">' + money(r[C.buys]) + '</td><td class="num">' + money(r[C.sales]) + '</td><td class="num' + (p < 0 ? ' neg' : '') + '">' + (r[C.sales] || r[C.buys] ? won(p) : '<span class="muted">–</span>') + '</td>' +
-            '<td class="left"><button type="button" class="sr-pick" data-pk="car" data-v="' + esc(r[C.car]) + '">' + hl(r[C.car], 'car') + '</button></td><td class="left"><button type="button" class="sr-pick" data-pk="driver" data-v="' + esc(r[C.driver]) + '">' + hl(r[C.driver], 'driver') + '</button></td>' +
+            '<td class="left"><button type="button" class="sr-pick" data-pk="car" data-v="' + esc(r[C.car]) + '">' + hl(r[C.car], 'car') + '</button></td><td class="left"><button type="button" class="sr-pick" data-pk="driver" data-v="' + esc(r[C.driver]) + '">' + hl(r[C.driver], 'driver') + '</button>' + (memoOn && mo.calls[dk] ? ' <span class="sr-b ok" title="' + esc('오늘 ' + mo.calls[dk].at + ' · ' + mo.calls[dk].by) + '">전화완료</span>' : '') + (nt ? ' <span class="sr-b red" title="' + esc(nt.note) + '">비고</span>' : '') + '</td>' +
             '<td class="left small nowrap">' + esc(r[C.phone]) + '</td><td class="left small wrap">' + hl(r[C.etc], 'note') + '</td></tr>';
         }).join('') + '</tbody></table></div>' + (cnt > shown.length ? '<div style="text-align:center;margin-top:10px"><button class="btn btn-sm" id="srMore">더 보기 (' + won(cnt - shown.length) + '건 남음)</button></div>' : '') +
         '<p class="hint" style="margin:8px 0 0">차량번호·기사명을 누르면 그 차/기사로 다시 검색해요</p>'
         : '<p class="muted" style="margin:0">조건에 맞는 배차가 없어요. 단어를 줄이거나 기간을 "전체"로 바꿔 보세요.</p>') + '</div>';
-    var more = $('#srMore'); if (more) more.onclick = function () { st.limit += 300; drawSearch(); };
+    var more = $('#srMore'); if (more) more.onclick = function () { st.limit += 300; srPaint(); };
+    srDrvBind(box, drv);
+    srMemoLoad(drv);
     $$('.sr-pick', box).forEach(function (b) { b.onclick = function () { if (!b.dataset.v) return; st.f = {}; st.f[b.dataset.pk] = b.dataset.v; renderSearch(); }; });
     var x = $('#srX'); if (x) x.onclick = function () {
       var btn = this; busy(btn, true, '…');

@@ -116,6 +116,10 @@
 ## 손익 대시보드
 - 배차시트 '손익'(`drawDispProfit`, 분석 권한만): 달마다 `dispatch.monthAll` → 월별 기록과 **같은 함수** `dispMonthCalc`(그 달 단가) → 기간 안 호차만 합침. 월별 기록 계산을 고치면 손익도 같이 바뀌어요. 센터별은 번들 비율로 나눔.
 
+## 배차검색 기사 메모 (024)
+- 배차검색(`renderSearch`·`drawSearch` → `srPaint`, 권한 `search`) 결과 위 '이 구간을 간 기사 · 요일별'(`srDrivers`·`srDrvCard`): 기사 키 `srDrvKey` = 전화 숫자 → 차량번호(띄어쓰기 뺌) → 기사명. 요일 칸 음영(표 최댓값 기준)·특징(`srWdTip`)·줄 누르면 아래 결과 색칠(`st.pick`).
+- 📞 전화완료(오늘 한국 날짜만 보임 · 다시 누르면 취소, 기록은 `joil.drv_calls`에 남음)·기사 비고(`joil.drv_memo`, 계속 남음 · 빈 값 = 지우기) — 서버 core.js `search.drvMemo`·`search.drvCall`·`search.drvNote`(배차검색 권한 · 협력사 막힘), demo.js 같은 동작. 서버가 예전이라 실패하면 요일 카드는 그대로, 전화·비고 칸만 숨김. 실데이터라 저장소에 안 넣어요.
+
 ## 배차 이력 찾기 (010)
 - 배차시트 `openDispFind` → 서버 `dispatch.search`(금액 없음 · 협력사는 배정 탭만 · 색인 식은 core.js `TRK_FIND`와 010이 같아야 함). 기존 '배차검색'(분석 데이터·금액)과 다른 기능.
 
