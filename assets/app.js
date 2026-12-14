@@ -8526,7 +8526,7 @@
       var bl = []; s.rows.forEach(function (o) { var v = String(o.d.bl || '').trim(); if (v && bl.indexOf(v) === -1) bl.push(v); }); if (bl.length) out.push('BL ' + bl.join(', '));
       var daddr = dispVal(d.addr) ? d.addr : ((findPlace(s.fc) || {}).addr || ''); // 역방향: 도착이 창고면 상차지 설정 주소
       var drops = dispDrops(s.rows); // 컬리 하차 상세: 주소 아래 시간·도크·담당자 대신 적은 글 그대로
-      if (drops.length) { if (dispVal(daddr)) out.push(daddr); drops.forEach(function (t) { out.push(t); }); }
+      if (drops.length) { if (dispVal(daddr)) out.push(daddr); dispDropMix(s.rows).forEach(function (t) { out.push(t); }); } // 적은 오더와 안 적은 오더가 섞이면 오더 순서대로 나열(안 적은 오더 = 시간·도크·담당자·번들)
       else {
         [daddr, d.hours, d.dock].forEach(function (x) { if (dispVal(x)) out.push(x); });
         var mg = [d.m1, d.m2, d.m3].filter(dispVal); if (mg.length) out.push(mg.join(' / '));
@@ -8874,6 +8874,8 @@
   /** 하차 상세 글 다듬기: 줄 끝 공백·빈 줄 빼기 (줄바꿈은 그대로) */
   function dispDropTxt(v) { return String(v == null ? '' : v).replace(/\r/g, '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\n').slice(0, 2000); }
   /** 하차지(같은 착지 오더들)의 하차 상세 — 같은 글은 한 번만 · 없으면 [] */
+  /** 하차지 한 곳의 오더 순서대로: 하차 상세가 있으면 그 글, 없으면 시간 한 줄 + 도크·담당자·번들 한 줄 (같은 글은 한 번) */
+  function dispDropMix(rows) { var out = []; var add = function (t) { if (t && out.indexOf(t) === -1) out.push(t); }; (rows || []).forEach(function (o) { var d = o.d || {}, t = dispDropTxt(d.drop); if (t) return add(t); if (dispVal(d.hours)) add(String(d.hours).trim()); add([d.dock, d.m1, d.m2, d.m3].filter(dispVal).map(function (x) { return String(x).trim(); }).concat(dispPkg(d.bundle) ? [String(d.bundle).trim()] : dispNum(d.bundle) ? [won(dispNum(d.bundle)) + '번들'] : []).join(' / ')); }); return out; }
   function dispDrops(rows) { var out = []; (rows || []).forEach(function (o) { var t = dispDropTxt(o.d && o.d.drop); if (t && out.indexOf(t) === -1) out.push(t); }); return out; }
   /** 호차에 묶인 오더 공지 (같은 착지·같은 내용은 한 번만) */
   function truckNotes(D, no, kind) {

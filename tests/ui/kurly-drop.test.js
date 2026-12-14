@@ -71,5 +71,11 @@ T.run(async function () {
   await p.click('[data-note="' + ids.kd2 + '"]'); await p.waitForSelector('#onDrop'); await p.fill('#onDrop', ''); await p.click('#onSave'); await p.waitForTimeout(800);
   var d2 = await api(p, 'dispatch.day', { cust: K, date: DATE });
   ok('비우면 drop 칸이 없어짐 (다른 오더 것은 남음)', !('drop' in by(d2, 'kd2').d) && by(d2, 'kd1').d.drop === want, [by(d2, 'kd1').d, by(d2, 'kd2').d]);
+  // 한 하차지에 적은 오더(kd1)와 안 적은 오더(kd2)가 섞이면: 오더 순서대로 나열 (안 적은 오더 = 시간 + 도크·담당자·번들)
+  await T.dispatch(p, '2026-11-19', '쿠팡부자재'); await T.dispatch(p, DATE, '쿠팡부자재'); await T.tab(p, '컬리-평택');
+  var mm = await msgOf('컬리-평택|1'), M = mm.split('\n'), j1 = M.indexOf('가상도 가상시 컬리로 1');
+  ok('섞임 문자: 주소 → 적은 글 → 안 적은 오더 시간·도크·담당자·번들', M[j1 + 1] === '냉장 2층 A동 201도크 010-0000-0000 154BOX 1.71PLT' && M[j1 + 2] === '상온 1층 B동 105도크 010-0000-0001 20BOX' && M[j1 + 3] === '09~18' && M[j1 + 4] === '도크3 / 010-0000-1111 / 3번들' && M[j1 + 5] === '', M);
+  var dg2 = await api(p, 'drv.get', { t: tok });
+  ok('섞임 drv.get: 두 오더 모두 (적은 글 + 안 적은 오더 한 덩어리)', JSON.stringify(dg2.stops[0].drop) === JSON.stringify([want, '⏰ 09~18\n도크3 / 010-0000-1111 / 3번들']) && !('drop' in dg2.stops[1]) && !('mix' in dg2.stops[0]), dg2.stops);
   await T.done(o);
 });

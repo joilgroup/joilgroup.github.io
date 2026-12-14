@@ -27,6 +27,8 @@ var L = require('../sb/lib.js'), ok = require('../lib/mock.js').ok;
     await S.call(tok.a, 'dispatch.editOrder', { cust: K, date: D0, id: id.k2, patch: { drop: '' } }); await S.call(tok.a, 'dispatch.editOrder', { cust: K, date: D0, id: id.k3, patch: { drop: '' } });
     var d2 = (await S.call(tok.a, 'dispatch.day', { cust: K, date: D0 })).orders.filter(function (x) { return x.key !== 'k1'; });
     ok('비우면 drop 칸을 지움', d2.every(function (x) { return !('drop' in x.d); }), d2.map(function (x) { return x.d; }));
+    var g2 = await S.call('', 'drv.get', { t: t });
+    ok('섞임(k1만 적음): 오더 순서대로 적은 글 + 안 적은 k2 한 덩어리', JSON.stringify(g2.stops[0].drop) === JSON.stringify([TX, '⏰ 09:00~17:00\n도크3 / 010-0000-1111 / 3번들']) && !('drop' in g2.stops[1]) && !('mix' in g2.stops[0]) && !('hasDrop' in g2.stops[0]), g2.stops);
     var h = await S.call(tok.a, 'dispatch.history', { cust: K, date: D0, no: 1 });
     ok('변경 이력에 남음', h.ok && JSON.stringify(h).indexOf('drop') !== -1, h);
   } finally { await S.stop(); }

@@ -2707,8 +2707,9 @@ function drvGet_(t) {
     if (pm) { s.pkg = (s.pkg || 0) + Number(pm[1]); s.pkgItems = s.pkgItems || {}; s.pkgItems[it] = (s.pkgItems[it] || 0) + Number(pm[1]); }
     else { var n = Number(String(d.bundle || '').replace(/[,\s]/g, '')) || 0; s.bundle += n; s.items[it] = (s.items[it] || 0) + n; }
     s.kg += Number(String(d.kg || '').replace(/[,\s]/g, '')) || 0; if (d.bl && s.bl.indexOf(d.bl) === -1) s.bl.push(d.bl);
-    var dt = dropTxt(d.drop); if (dt) { s.drop = s.drop || []; if (s.drop.indexOf(dt) === -1) s.drop.push(dt); } // 컬리 하차 상세 (있을 때만 붙여요)
+    var dt = dropTxt(d.drop); var pl = (v0(d.hours) ? '⏰ ' + v0(d.hours) + '\n' : '') + [v0(d.dock), v0(d.m1), v0(d.m2), v0(d.m3), /^[\d.,\s]+$/.test(String(d.bundle || '').trim()) ? String(d.bundle).trim() + '번들' : v0(d.bundle)].filter(Boolean).join(' / '); s.mix = s.mix || []; if (dt) s.hasDrop = 1; var mt = dt || pl.trim(); if (mt && s.mix.indexOf(mt) === -1) s.mix.push(mt); // 컬리 하차 상세: 한 하차지에 적은 오더가 있으면 그 하차지는 오더 순서대로(적은 글 · 안 적은 오더는 시간·도크·담당자·번들 한 줄)
   });
+    stops.forEach(function (s) { if (s.hasDrop) s.drop = s.mix; delete s.mix; delete s.hasDrop; });
   if (many) { // 합차: 같은 주소(다른 탭 착지 포함)는 이어서 · 주소가 처음 나온 순서대로
     var ak = function (s) { var t = String(s.addr || s.fc).replace(/\([^)]*\)/g, ' ').replace(/,/g, ' ').split(/\s+/).filter(Boolean); return t.slice(0, 1).join('').slice(0, 2) + '|' + t.slice(2).filter(function (x) { return !/(층|호)$|^\d+F$|^B\d+$/i.test(x); }).join(''); }, ks = [];
     stops.forEach(function (s) { var k = ak(s); if (ks.indexOf(k) === -1) ks.push(k); });
