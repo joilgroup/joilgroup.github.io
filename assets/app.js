@@ -2313,6 +2313,8 @@
         applyMapping();
         applyRules();
         var months = anMonths();
+        var yr = todayYmd().slice(0, 4), ym = months.filter(function (m) { return m.slice(0, 4) === yr; }); // 처음엔 올해 1월~12월(자료 있는 달까지)
+        if ((!an.f.to || months.indexOf(an.f.to) === -1) && (!an.f.from || months.indexOf(an.f.from) === -1) && ym.length) { an.f.from = ym[0]; an.f.to = ym[ym.length - 1]; }
         if (!an.f.to || months.indexOf(an.f.to) === -1) { an.f.to = months[months.length - 1] || ''; }
         if (!an.f.from || months.indexOf(an.f.from) === -1) { an.f.from = an.f.to; }
       });
@@ -3565,9 +3567,9 @@
     var picked = f.sel.cust || [], top = Object.keys(g).sort(function (a, b) { return g[b] - g[a]; }).slice(0, 20);
     picked.forEach(function (k) { if (top.indexOf(k) === -1) top.push(k); });
     box.innerHTML = '<span class="flabel">빠른 선택</span><button type="button" class="chip' + (picked.length ? '' : ' on') + '" data-all>전체</button>' +
-      top.map(function (k) { return '<button type="button" class="chip' + (picked.indexOf(k) !== -1 ? ' on' : '') + '" data-ck="' + esc(k) + '" title="매출 ' + esc(won(g[k] || 0)) + '원">' + esc(k) + '</button>'; }).join('') +
+      top.map(function (k) { return '<button type="button" class="chip' + (picked.indexOf(k) !== -1 ? ' on' : '') + '" data-ck="' + esc(k) + '" title="매출 ' + esc(won(g[k] || 0)) + '원 · Ctrl(⌘)을 누른 채 누르면 여러 개">' + esc(k) + '</button>'; }).join('') +
       '<button type="button" class="btn btn-sm btn-ghost" id="anCustMore">🔍 더 찾기</button>';
-    $$('[data-ck]', box).forEach(function (b) { b.onclick = function () { var arr = f.sel.cust = (f.sel.cust || []).slice(), i = arr.indexOf(b.dataset.ck); if (i === -1) arr.push(b.dataset.ck); else arr.splice(i, 1); an.detailPage = 0; var y = window.scrollY; renderAnalysis(); window.scrollTo(0, y); }; });
+    $$('[data-ck]', box).forEach(function (b) { b.onclick = function (e) { var k = b.dataset.ck, cur = f.sel.cust || [], arr; if (e.ctrlKey || e.metaKey) { arr = cur.slice(); var i = arr.indexOf(k); if (i === -1) arr.push(k); else arr.splice(i, 1); } else arr = cur.length === 1 && cur[0] === k ? [] : [k]; f.sel.cust = arr; an.detailPage = 0; var y = window.scrollY; renderAnalysis(); window.scrollTo(0, y); }; });
     $('[data-all]', box).onclick = function () { f.sel.cust = []; an.detailPage = 0; var y = window.scrollY; renderAnalysis(); window.scrollTo(0, y); };
     $('#anCustMore', box).onclick = openCustPicker;
   }
@@ -3586,18 +3588,18 @@
     var key = v.sort, dir = v.dir;
     list.sort(function (a, b) { if (key === 'k') return dir * a.k.localeCompare(b.k); var av = a[key] == null ? -1e15 : a[key], bv = b[key] == null ? -1e15 : b[key]; return dir * (av - bv) || b.s - a.s; });
     var months = []; for (var mm = f.from; mm <= f.to; mm = addMonths(mm, 1)) months.push(mm);
-    var cols = [['k', '매출처', 'left'], ['n', '건수'], ['s', '매출'], ['b', '매입'], ['p', '이익'], ['r', '이익률'], ['share', '매출 비중']];
+    var cols = [['k', '매출처', 'left'], ['n', '건수'], ['s', '매출'], ['b', '매입'], ['p', '이익'], ['r', '이익률']];
     var cell = function (x) { return '<td class="num">' + won(x.n) + '</td><td class="num">' + won(x.s) + '</td><td class="num">' + won(x.b) + '</td><td class="num' + (x.p < 0 ? ' neg' : '') + '">' + won(x.p) + '</td><td class="num' + (x.r != null && x.r < 0 ? ' neg' : '') + '">' + pctText(x.r) + '</td>'; };
     var shown = list.slice(0, v.limit);
     box.innerHTML = '<div class="row-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px"><div><div class="eyebrow">Customers · 매출처별 실적</div><h3>매출처별 건수 · 매출 · 매입 · 이익 <span class="muted small">' + won(list.length) + '곳 · ' + esc(f.from === f.to ? f.from : f.from + ' ~ ' + f.to) + '</span></h3></div>' +
-      '<div class="actions"><button class="btn btn-sm" id="ctOpenAll">' + (Object.keys(v.open).length ? '월별 모두 접기' : '월별 모두 펼치기') + '</button><button class="btn btn-sm" id="ctX"' + (list.length ? '' : ' disabled') + '>엑셀</button></div></div>' +
+      '<div class="actions"><button class="btn btn-sm" id="ctOpenAll">' + (Object.keys(v.open).length ? '월별 모두 접기' : '월별 모두 펼치기') + '</button><button class="btn btn-sm" id="ctX"' + (list.length ? '' : ' disabled') + '>엑셀</button><button class="btn btn-sm" id="ctPdf"' + (list.length ? '' : ' disabled') + '>PDF</button></div></div>' +
       (list.length ? '<div class="table-wrap"><table class="data ct-table"><thead><tr>' + cols.map(function (c) { return '<th class="' + (c[2] || '') + ' sortable' + (key === c[0] ? ' on' : '') + '" data-sk="' + c[0] + '">' + c[1] + (key === c[0] ? (dir < 0 ? ' ▼' : ' ▲') : '') + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' +
         shown.map(function (x) {
           var open = !!v.open[x.k];
-          return '<tr class="ct-row' + (open ? ' open' : '') + '" data-ct="' + esc(x.k) + '"><td class="left"><span class="ct-tog">' + (open ? '▾' : '▸') + '</span> <b>' + esc(x.k) + '</b></td>' + cell(x) + '<td class="num muted">' + x.share.toFixed(1) + '%</td><td><button class="btn btn-sm btn-ghost" data-cc="' + esc(x.k) + '">상세</button></td></tr>' +
-            (open ? months.map(function (m) { var y = x.m[m] || { n: 0, s: 0, b: 0 }; y.p = y.s - y.b; y.r = pct(y.p, y.s); return '<tr class="ct-sub"><td class="left small muted">' + m + '</td>' + (y.n ? cell(y) : '<td class="num muted" colspan="5">–</td>') + '<td></td><td></td></tr>'; }).join('') : '');
+          return '<tr class="ct-row' + (open ? ' open' : '') + '" data-ct="' + esc(x.k) + '"><td class="left"><span class="ct-tog">' + (open ? '▾' : '▸') + '</span> <b>' + esc(x.k) + '</b></td>' + cell(x) + '<td><button class="btn btn-sm btn-ghost" data-cc="' + esc(x.k) + '">상세</button></td></tr>' +
+            (open ? months.map(function (m) { var y = x.m[m] || { n: 0, s: 0, b: 0 }; y.p = y.s - y.b; y.r = pct(y.p, y.s); return '<tr class="ct-sub"><td class="left small muted">' + m + '</td>' + (y.n ? cell(y) : '<td class="num muted" colspan="5">–</td>') + '<td></td></tr>'; }).join('') : '');
         }).join('') +
-        '</tbody><tfoot><tr class="ct-tot"><td class="left"><b>합계</b></td>' + cell(tot) + '<td class="num">100%</td><td></td></tr></tfoot></table></div>' +
+        '</tbody><tfoot><tr class="ct-tot"><td class="left"><b>합계</b></td>' + cell(tot) + '<td></td></tr></tfoot></table></div>' +
         (list.length > shown.length ? '<div style="text-align:center;margin-top:10px"><button class="btn btn-sm" id="ctMore">더 보기 (' + won(list.length - shown.length) + '곳 남음)</button></div>' : '')
         : '<p class="muted" style="margin:0">지금 조건에 맞는 실적이 없어요.</p>') +
       '<p class="hint" style="margin:8px 0 0">행을 누르면 그 매출처의 월별 숫자가 펼쳐져요. 제목을 누르면 정렬이 바뀌어요.</p>';
@@ -3607,6 +3609,7 @@
     $$('[data-cc]', box).forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); openCustCard(b.dataset.cc); }; });
     $('#ctOpenAll', box).onclick = function () { if (Object.keys(v.open).length) v.open = {}; else shown.forEach(function (x) { v.open[x.k] = 1; }); redraw(); };
     var more = $('#ctMore', box); if (more) more.onclick = function () { v.limit += 50; redraw(); };
+    var pb = $('#ctPdf', box); if (pb) pb.onclick = function () { anCustPdf(list, tot); };
     var xb = $('#ctX', box); if (xb) xb.onclick = function () {
       var btn = this; busy(btn, true, '…');
       var r1 = function (x) { return [x.n, x.s, x.b, x.p, x.r == null ? '' : +x.r.toFixed(1)]; };
@@ -3618,6 +3621,22 @@
     };
   }
 
+  /** 매출처별 실적 PDF: 지금 기간·조건의 매출처별 매출·매입·이익·이익률 한 장 (인쇄 창에서 'PDF로 저장') */
+  function anCustPdf(list, tot) {
+    var f = state.an.f, period = f.from === f.to ? f.from : f.from + ' ~ ' + f.to, rows = list.slice().sort(function (a, b) { return b.s - a.s; });
+    var cond = [(f.biz || []).length ? '사업자: ' + f.biz.join(', ') : '', ((f.sel || {}).cust || []).length ? '매출처: ' + f.sel.cust.join(', ') : ''].filter(Boolean).join(' · ');
+    var td = function (v, neg) { return '<td class="num' + (neg ? ' neg' : '') + '">' + v + '</td>'; };
+    var line = function (x, i) { return '<tr><td class="num muted">' + (i == null ? '' : i + 1) + '</td><td class="left">' + (i == null ? '<b>합계</b>' : esc(x.k)) + '</td>' + td(won(x.s)) + td(won(x.b)) + td(won(x.p), x.p < 0) + td(pctText(x.r), x.r != null && x.r < 0) + '</tr>'; };
+    var wrap = document.createElement('div'); wrap.id = 'report';
+    wrap.innerHTML = '<div class="rpt-bar no-print"><span class="muted small">미리보기 · 인쇄 창에서 "PDF로 저장"을 고르면 PDF가 돼요</span><span class="spacer"></span><button class="btn btn-sm btn-primary" id="cpPrint">인쇄 / PDF 저장</button><button class="btn btn-sm" id="cpClose">닫기</button></div>' +
+      '<div class="rpt-page"><header class="rpt-head"><div class="stripe-bar"></div><div class="rpt-title"><div><div class="eyebrow">Customers · 매출처별 실적</div><h1>' + esc(period) + ' 매출처별 매출 · 매입 · 이익</h1>' +
+      '<div class="muted small">' + esc((cond ? cond + ' · ' : '') + won(rows.length) + '곳 · 매출 많은 순 · 만든 날 ' + todayYmd()) + '</div></div></div></header>' +
+      '<table class="data rpt cp-table"><thead><tr><th class="num">#</th><th class="left">매출처</th><th>매출</th><th>매입</th><th>이익</th><th>이익률</th></tr></thead><tbody>' + rows.map(function (x, i) { return line(x, i); }).join('') + '</tbody><tfoot>' + line(tot) + '</tfoot></table>' +
+      '<footer class="rpt-foot muted small">조일그룹 견적·실적 시스템 · 이익 = 매출 − 매입 · 이익률 = 이익 ÷ 매출</footer></div>';
+    document.body.appendChild(wrap); document.body.classList.add('report-open'); window.scrollTo(0, 0);
+    var close = function () { document.body.removeChild(wrap); document.body.classList.remove('report-open'); };
+    $('#cpClose').onclick = close; $('#cpPrint').onclick = function () { window.print(); };
+  }
   function niceMax(v) {
     if (v <= 0) return 1;
     var p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
@@ -10840,7 +10859,7 @@
         '순위표의 줄을 누르면 그 조건으로 걸러지고, 위쪽 칩의 ✕를 누르면 풀립니다. <b>초기화</b>로 한 번에 풀 수도 있어요.',
         '<b>이익 = 매출 − 매입</b>, <b>이익률 = 이익 ÷ 매출</b>입니다. 비교 기준은 직전 같은 기간 또는 전년 같은 기간 중에서 고릅니다.',
         '<b>매출처별 실적</b> 표에 매출처마다 건수·매출·매입·이익·이익률이 나와요. 행을 누르면 월별 숫자가 펼쳐지고, <b>상세</b>를 누르면 월별 추이와 주력·손실 경로가 나와요.',
-        '위쪽 <b>빠른 선택</b>에는 매출 상위 20곳이 칩으로 떠 있어요. 누르면 바로 그 매출처로 걸러지고, 여러 개 누르면 함께 보여요. 다른 매출처는 <b>🔍 더 찾기</b>로 고르세요.',
+        '위쪽 <b>빠른 선택</b>에는 매출 상위 20곳이 칩으로 떠 있어요. 누르면 그 매출처 하나만 보이고(한 번 더 누르면 전체), <b>Ctrl</b>(맥은 ⌘)을 누른 채 누르면 여러 개를 함께 볼 수 있어요. 다른 매출처는 <b>🔍 더 찾기</b>로 고르세요.',
         '<b>주력 경로</b>는 지금 조건(기간·사업자·고른 항목)에서 많이 나간 발지·착지·중량 조합이에요. 건수·매출·이익순으로 바꿔 보고, 오른쪽에서 손실 난 경로를 확인하세요.',
         '<b>보고서</b> 버튼으로 지금 조건의 월간 보고서를 인쇄/PDF·엑셀로 만들 수 있습니다.',
         '<b>📌 단가 변경 기록</b>: 재계약·유가연동·구두 합의처럼 엑셀에 없는 단가 변경을 적어 두면, 그래프에 📌로 표시되고 확인해 볼 곳·매출처 상세·월간 보고서에도 같이 나와요. 지난 기록은 엑셀 양식으로 한꺼번에 올릴 수 있어요.'
