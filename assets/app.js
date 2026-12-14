@@ -8525,8 +8525,12 @@
       out.push(s.fc + sfrom + ' / ' + won(s.b) + '번들' + (s.pkg ? '(' + won(s.pkg) + '패키지 포함)' : '') + ' / 품목:' + (order.length > 1 || items[order[0]].p ? order.map(function (it) { return it + '(' + amt(items[it]) + ')'; }).join(', ') : order[0]));
       var bl = []; s.rows.forEach(function (o) { var v = String(o.d.bl || '').trim(); if (v && bl.indexOf(v) === -1) bl.push(v); }); if (bl.length) out.push('BL ' + bl.join(', '));
       var daddr = dispVal(d.addr) ? d.addr : ((findPlace(s.fc) || {}).addr || ''); // 역방향: 도착이 창고면 상차지 설정 주소
-      [daddr, d.hours, d.dock].forEach(function (x) { if (dispVal(x)) out.push(x); });
-      var mg = [d.m1, d.m2, d.m3].filter(dispVal); if (mg.length) out.push(mg.join(' / '));
+      var drops = dispDrops(s.rows); // 컬리 하차 상세: 주소 아래 시간·도크·담당자 대신 적은 글 그대로
+      if (drops.length) { if (dispVal(daddr)) out.push(daddr); drops.forEach(function (t) { out.push(t); }); }
+      else {
+        [daddr, d.hours, d.dock].forEach(function (x) { if (dispVal(x)) out.push(x); });
+        var mg = [d.m1, d.m2, d.m3].filter(dispVal); if (mg.length) out.push(mg.join(' / '));
+      }
       out.push('');
     });
     var t = D.trucks.filter(function (x) { return x.no === no; })[0];
@@ -8849,20 +8853,28 @@
   }
   /** 오더 공지 쓰기: 🔒 내부용(배차 담당만) · 📢 기사용(문자·기사 링크 맨 위) */
   function openOrderNote(D, o) {
+    var C = custDef(), drop = !!(C.dropDetail && C.dropDetail(D.tab)); // 컬리 탭: 사진으로만 오는 하차 지점표를 글로 (오더 data 의 drop 칸 · dispatch.editOrder)
     modal({ eyebrow: D.tab + ' · ' + D.date + ' · ' + (o.d.fc || ''), title: '오더 공지',
       body: '<p class="muted small" style="margin:0 0 10px">' + esc([o.d.fc, o.d.item, o.d.bundle ? o.d.bundle + '번들' : ''].filter(Boolean).join(' · ')) + '</p>' +
         '<div class="field"><label>🔒 내부 공지 <span class="muted">(배차 담당만 봐요 · 예: 오늘 무조건 출고, 13시 이후 입차 차량으로)</span></label><textarea class="input memo" id="onIn" rows="2">' + esc(o.noteIn || '') + '</textarea></div>' +
-        '<div class="field"><label>📢 기사 공지 <span class="muted">(문자 맨 위와 기사 링크에 나가요 · 예: 13시부터 상차 가능, 18시 이전 도착 필수)</span></label><textarea class="input memo" id="onDrv" rows="2">' + esc(o.noteDrv || '') + '</textarea></div>',
+        '<div class="field"><label>📢 기사 공지 <span class="muted">(문자 맨 위와 기사 링크에 나가요 · 예: 13시부터 상차 가능, 18시 이전 도착 필수)</span></label><textarea class="input memo" id="onDrv" rows="2">' + esc(o.noteDrv || '') + '</textarea></div>' +
+        (drop ? '<div class="field"><label>📦 하차 상세 <span class="muted">(문자·기사 링크의 하차지 시간·도크·연락처를 이 글로 바꿔요 · 한 줄에 한 지점)</span></label><textarea class="input memo" id="onDrop" rows="5" placeholder="냉장 2층 A동 201도크 010-0000-0000 154BOX 1.71PLT">' + esc(o.d.drop || '') + '</textarea></div>' : ''),
       foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="onSave">저장</button>',
       onMount: function (m, close) {
         $('#onSave', m).onclick = function () {
-          var btn = this, nin = $('#onIn', m).value.trim(), ndrv = $('#onDrv', m).value.trim(); busy(btn, true, '저장 중');
-          api('dispatch.note', { cust: D.key, date: D.date, id: o.id, noteIn: nin, noteDrv: ndrv })
-            .then(function () { o.noteIn = nin; o.noteDrv = ndrv; close(); toast('공지를 저장했어요.'); drawDispDay(); })
+          var btn = this, nin = $('#onIn', m).value.trim(), ndrv = $('#onDrv', m).value.trim(), dEl = $('#onDrop', m), ndrop = dEl ? dispDropTxt(dEl.value) : null; busy(btn, true, '저장 중');
+          var same = nin === (o.noteIn || '') && ndrv === (o.noteDrv || ''), dSame = ndrop == null || ndrop === (o.d.drop || '');
+          (same ? Promise.resolve() : api('dispatch.note', { cust: D.key, date: D.date, id: o.id, noteIn: nin, noteDrv: ndrv }).then(function () { o.noteIn = nin; o.noteDrv = ndrv; }))
+            .then(function () { return dSame ? null : api('dispatch.editOrder', { cust: D.key, date: D.date, id: o.id, patch: { drop: ndrop } }).then(function () { if (ndrop) o.d.drop = ndrop; else delete o.d.drop; }); })
+            .then(function () { close(); toast('공지를 저장했어요.'); drawDispDay(); })
             .catch(function (err) { busy(btn, false); toast(err.message, 'err'); });
         };
       } });
   }
+  /** 하차 상세 글 다듬기: 줄 끝 공백·빈 줄 빼기 (줄바꿈은 그대로) */
+  function dispDropTxt(v) { return String(v == null ? '' : v).replace(/\r/g, '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\n').slice(0, 2000); }
+  /** 하차지(같은 착지 오더들)의 하차 상세 — 같은 글은 한 번만 · 없으면 [] */
+  function dispDrops(rows) { var out = []; (rows || []).forEach(function (o) { var t = dispDropTxt(o.d && o.d.drop); if (t && out.indexOf(t) === -1) out.push(t); }); return out; }
   /** 호차에 묶인 오더 공지 (같은 착지·같은 내용은 한 번만) */
   function truckNotes(D, no, kind) {
     var out = [], seen = {};
@@ -9188,10 +9200,10 @@
         '<button class="btn btn-sm" id="dpUngroup">호차 풀기</button>' + (custDef().noMap ? '' : '<button class="btn btn-sm" id="dpPeek" title="체크한 오더만 지도로 미리 봐요 (호차는 안 바뀌어요)">지도 미리보기</button>') + '<button class="btn btn-sm" id="dpMove" title="체크한 오더를 다른 날짜로 옮겨요">날짜 변경</button><button class="btn btn-sm btn-ghost" id="dpDel">삭제</button></div></div>' +
         (orders.length ? '<div class="table-wrap"><table class="data dp-table"><thead><tr><th></th><th><input type="checkbox" id="dpAll"' + (isPartner() ? ' disabled' : '') + '></th><th>호차</th>' + (C.ordHead || '<th class="left">센터명</th><th class="left">도착지</th><th class="left">Item</th><th>번들</th><th>kg</th><th class="left">주소</th><th class="left">상하차 가능시간</th>') + '<th class="left">공지</th></tr></thead><tbody>' +
           orders.map(function (o) {
-            var on = !!st.sel[o.id], t = o.truck;
+            var on = !!st.sel[o.id], t = o.truck, dropTag = o.d.drop ? '<span class="nt drop" title="' + esc(o.d.drop) + '">📦 하차 상세</span>' : '';
             return '<tr data-o="' + esc(o.id) + '" class="' + (t === '' || t == null ? 'un' : '') + (on ? ' on' : '') + '"' + (t === '' || t == null ? '' : ' style="background:' + TRUCK_SHADES[(Number(t) - 1) % TRUCK_SHADES.length] + '"') + '><td class="dp-drag" title="끌어서 순서 바꾸기">⠿</td><td><input type="checkbox" data-sel="' + esc(o.id) + '"' + (on ? ' checked' : '') + (isPartner() ? ' disabled' : '') + '></td>' +
               '<td><input class="input input-sm num dp-tno" data-t="' + esc(o.id) + '" value="' + (t === '' || t == null ? '' : t) + '" inputmode="numeric"' + (isPartner() ? ' disabled' : '') + '></td><td class="left"><b>' + esc(o.d.fc) + '</b>' + (isPartner() ? '' : ' <button type="button" class="dp-edit" data-oedit="' + esc(o.id) + '" title="오더 고치기 (번들·무게 등)">고치기</button>') + (o.d.reFrom ? ' <span class="tt-re">재배차 ' + esc(o.d.reFrom) + '</span>' : '') + '</td>' + (C.ordCells ? C.ordCells(o, st.tab) : '<td class="left small">' + esc(o.d.dest) + '</td><td class="left small">' + esc(o.d.item) + '</td>' +
-              '<td class="num"' + (dispPkg(o.d.bundle) ? ' title="' + esc(o.d.bundle) + '"' : '') + '>' + won(dispOrderB(o)) + '</td><td class="num">' + dispKgText(dispNum(o.d.kg), dispPkg(o.d.bundle)) + '</td><td class="left small"><div class="clip dp-addr" title="' + esc(o.d.addr) + '">' + esc(o.d.addr) + '</div>' + (C.addrFlag ? C.addrFlag(o) : '') + geoFlag(o) + '</td><td class="left small"><div class="clip dp-hrs" title="' + esc(o.d.hours) + '">' + esc(o.d.hours) + '</div></td>') + '<td class="left dp-note">' + dispCnHtml(o.d.fc) + (isPartner() ? (o.noteDrv ? '<span class="nt drv">📢 ' + esc(o.noteDrv) + '</span>' : '') : '<button type="button" class="dp-nb' + (o.noteIn || o.noteDrv ? ' on' : '') + '" data-note="' + esc(o.id) + '" title="공지 쓰기">' + (o.noteIn || o.noteDrv ? (o.noteIn ? '<span class="nt in">🔒 ' + esc(o.noteIn) + '</span>' : '') + (o.noteDrv ? '<span class="nt drv">📢 ' + esc(o.noteDrv) + '</span>' : '') : '<span class="muted">＋ 공지</span>') + '</button>') + '</td></tr>';
+              '<td class="num"' + (dispPkg(o.d.bundle) ? ' title="' + esc(o.d.bundle) + '"' : '') + '>' + won(dispOrderB(o)) + '</td><td class="num">' + dispKgText(dispNum(o.d.kg), dispPkg(o.d.bundle)) + '</td><td class="left small"><div class="clip dp-addr" title="' + esc(o.d.addr) + '">' + esc(o.d.addr) + '</div>' + (C.addrFlag ? C.addrFlag(o) : '') + geoFlag(o) + '</td><td class="left small"><div class="clip dp-hrs" title="' + esc(o.d.hours) + '">' + esc(o.d.hours) + '</div></td>') + '<td class="left dp-note">' + dispCnHtml(o.d.fc) + (isPartner() ? (o.noteDrv ? '<span class="nt drv">📢 ' + esc(o.noteDrv) + '</span>' : '') + dropTag : '<button type="button" class="dp-nb' + (o.noteIn || o.noteDrv || dropTag ? ' on' : '') + '" data-note="' + esc(o.id) + '" title="공지 쓰기">' + (o.noteIn || o.noteDrv || dropTag ? (o.noteIn ? '<span class="nt in">🔒 ' + esc(o.noteIn) + '</span>' : '') + (o.noteDrv ? '<span class="nt drv">📢 ' + esc(o.noteDrv) + '</span>' : '') + dropTag : '<span class="muted">＋ 공지</span>') + '</button>') + '</td></tr>';
           }).join('') + '</tbody></table></div>' + (isPartner() ? '' : '<p class="hint" style="margin:6px 0 0">같이 갈 오더를 체크하고 "새 호차로 묶기"를 누르거나, 호차 칸에 번호를 넣으세요. 다른 지역도 같은 호차면 하차지1·2로 나뉘어요. 줄을 끌어서 하차 순서를 바꿀 수 있어요.</p>')
           : '<p class="muted" style="margin:0">' + esc(st.date) + ' ' + esc(st.tab) + ' 오더가 없어요. 위 "① 오더 붙여넣기"에 붙여넣으세요.</p>') + '</div>' +
       (allTrucks.length ? '<div class="card" style="margin-top:16px"><div class="row-between" style="flex-wrap:wrap;gap:8px"><div class="eyebrow">' + (C.noOrderTable ? 'Trucks · ② 배차 표 (한 줄 = 차 한 대)' : 'Trucks · ③ 호차별 문자') + '</div>' + (isPartner() || C.truckTable ? '' : '<button type="button" class="btn btn-sm" id="dpTimes" title="오더를 다 짠 뒤 누르세요 · 이 날짜 모든 탭 호차의 걸리는 시간·출발 마감 (긴급 알림과 같은 계산 · 처음 가는 길만 새로 찾아요)">⏱ 시간 계산하기</button>') + '</div>' +

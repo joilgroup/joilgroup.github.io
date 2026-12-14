@@ -350,7 +350,7 @@
     }
     var stops = [], by = {};
     orders.forEach(function (o) { var d = o.d, k = (many ? o.g.token + '|' : '') + d.fc + '|' + String([d.m1, d.m2, d.m3].filter(Boolean).join('/') || d.tel || '').replace(/\s/g, ''); var x = by[k] || (by[k] = { fc: d.fc, tk: o.g.token, addr: d.addr, hours: d.hours, dock: d.dock, mgr: [d.m1, d.m2, d.m3].concat(d.m1 || d.m2 || d.m3 ? [] : String(d.tel || '').split(' / ')).filter(Boolean), items: {}, bundle: 0, kg: 0, bl: [] }); if (stops.indexOf(x) === -1) stops.push(x);
-      var n = Number(String(d.bundle).replace(/,/g, '')) || 0; x.bundle += n; x.kg += Number(String(d.kg).replace(/,/g, '')) || 0; x.items[d.item] = (x.items[d.item] || 0) + n; if (d.bl && x.bl.indexOf(d.bl) === -1) x.bl.push(d.bl); var g = demoGeo(d.addr); if (g) { x.lat = g.lat; x.lng = g.lng; } });
+      var n = Number(String(d.bundle).replace(/,/g, '')) || 0; x.bundle += n; x.kg += Number(String(d.kg).replace(/,/g, '')) || 0; x.items[d.item] = (x.items[d.item] || 0) + n; if (d.bl && x.bl.indexOf(d.bl) === -1) x.bl.push(d.bl); var dt = String(d.drop || '').replace(/\r/g, '').split('\n').map(function (z) { return z.trim(); }).filter(Boolean).join('\n'); if (dt) { x.drop = x.drop || []; if (x.drop.indexOf(dt) === -1) x.drop.push(dt); } var g = demoGeo(d.addr); if (g) { x.lat = g.lat; x.lng = g.lng; } });
     var from = orders[0] && orders[0].d.from, pl = wk('places').filter(function (p) { return p.name === from; })[0] || null;
     var plg = pl && pl.addr && demoGeo(pl.addr); if (pl) pl = Object.assign({}, pl, plg ? { lat: plg.lat, lng: plg.lng } : {});
     var froms = [from], more = []; orders.forEach(function (o) { var f = o.d.from; if (!f || froms.indexOf(f) !== -1) return; froms.push(f); more.push(wk('places').filter(function (p) { return p.name === f; })[0] || { name: f }); });
@@ -685,7 +685,7 @@
       case 'drivers.delete': store.drivers = wk('drivers').filter(function (v) { return v.id !== req.id; }); save(); return handle({ action: 'drivers.list', token: req.token });
       case 'dispatch.editOrder':
         var eo = wk('dispOrd').filter(function (o) { return o.id === req.id && o.cust === req.cust && o.date === req.date; })[0] || fail('오더를 찾을 수 없어요.');
-        ['bundle', 'kg', 'item', 'fc', 'addr', 'hours', 'dock', 'm1', 'm2', 'm3', 'rsv', 'rsvCode'].forEach(function (k) { if ((req.patch || {}).hasOwnProperty(k)) eo.d[k] = String(req.patch[k]).trim(); }); if (!eo.d.fc) fail('센터명은 비울 수 없어요.');
+        ['bundle', 'kg', 'item', 'fc', 'addr', 'hours', 'dock', 'm1', 'm2', 'm3', 'rsv', 'rsvCode', 'drop'].forEach(function (k) { if ((req.patch || {}).hasOwnProperty(k)) eo.d[k] = String(req.patch[k] == null ? '' : req.patch[k]).trim().slice(0, k === 'drop' ? 2000 : 300); }); if (eo.d.drop === '') delete eo.d.drop; if (!eo.d.fc) fail('센터명은 비울 수 없어요.');
         var eoc = {}; Object.keys(req.patch || {}).forEach(function (k) { eoc['d.' + k] = ['', String(req.patch[k])]; }); wk('audit').unshift({ id: Date.now(), at: today() + ' ' + new Date().toTimeString().slice(0, 8), who: me.name, tbl: 'order', op: 'edit', cust: req.cust, date: req.date, ref: eo.id, no: eo.truck === '' ? null : eo.truck, chg: eoc }); save(); return { ok: true };
       case 'dispatch.search': // 서버 dispSearch 와 같은 결과 모양 (금액 없음 · 협력사는 자기 탭만)
         var sq = String(req.q || '').trim(), sl = sq.toLowerCase(), st2 = sq.replace(/\s/g, '').toLowerCase(), sdg = sq.replace(/[^0-9]/g, ''); if (st2.length < 2) fail('두 글자 이상 넣어 주세요.');

@@ -1288,6 +1288,7 @@ label.btn.disabled { pointer-events: none; opacity: .6; }
 .nt { font-size: 12.5px; line-height: 1.4; }
 .nt.in { color: #9A4A0E; }
 .nt.drv { color: #1F5FA8; }
+.nt.drop { color: #5B3E96; }
 .dp-notes { margin: 8px 0 4px; padding: 6px 10px; border-radius: 10px; background: #FFF8EE; display: flex; flex-direction: column; gap: 3px; }
 .dp-notes .nt { font-size: 13.5px; }
 .dp-todo ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }

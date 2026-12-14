@@ -30,6 +30,7 @@
     .btn.main { background: var(--ink); color: #fff; border-color: var(--ink); grid-column: 1 / -1; min-height: 56px; font-size: 17px; }
     .btn.done { background: #E7F3EA; color: var(--green); border-color: #BFDDC6; }
     .tel { display: inline-block; margin: 4px 8px 0 0; padding: 6px 10px; border-radius: 10px; background: #F1ECE3; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 15px; }
+    .drop { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #F6F1FB; font-size: 15px; line-height: 1.5; } .drop > div + div { margin-top: 4px; padding-top: 4px; border-top: 1px dashed #E2D8EE; } .drop .tel { margin: 2px 0; padding: 3px 8px; font-size: 14px; }
     .err { color: var(--red); font-weight: 700; }
     .ok { color: var(--green); font-weight: 700; }
     .note { font-size: 13px; color: var(--muted); margin-top: 16px; text-align: center; }
@@ -70,6 +71,8 @@
         .then(function (r) { if (!r.ok) throw new Error('서버 연결 오류 (' + r.status + ')'); return r.json(); })
         .then(function (j) { if (!j.ok) throw new Error(j.error || '오류가 났어요.'); return j; });
     }
+    // 하차 상세(컬리 · 담당자가 글로 적은 층·도크·연락처): 줄바꿈 그대로, 글 속 전화번호는 눌러서 걸기
+    function dropHtml(list) { return '<div class="drop">' + list.join('\n').split('\n').map(function (ln) { return '<div>' + esc(ln).replace(/(0\d{1,2}[-\s.]?\d{3,4}[-\s.]?\d{4})/g, function (m) { return '<a class="tel" href="tel:' + m.replace(/[^0-9]/g, '') + '">📞 ' + m + '</a>'; }) + '</div>'; }).join('') + '</div>'; }
     function tels(list) { return (list || []).map(function (t) { var num = String(t).replace(/[^0-9]/g, ''); return num.length >= 8 ? '<a class="tel" href="tel:' + num + '">📞 ' + esc(t) + '</a>' : '<span class="tel">' + esc(t) + '</span>'; }).join(''); }
     function navLinks(name, addr, lat, lng) {
       var k = lat ? 'https://map.kakao.com/link/to/' + encodeURIComponent(name) + ',' + lat + ',' + lng : 'https://map.kakao.com/link/search/' + encodeURIComponent(addr || name);
@@ -122,9 +125,9 @@
         d.stops.map(function (s, i) {
           var g = got(s), items = Object.keys(s.items).map(function (k) { return esc(k) + ' <b>' + won(s.items[k]) + '</b>' + unit; }).join(' · ');
           return '<div class="card" id="st' + i + '"><div class="ttl"><span class="no">' + (i + 1) + '</span>' + esc(s.fc) + '</div>' +
-            (s.addr ? '<div class="row">' + esc(s.addr) + '</div>' : '') + (s.hours ? '<div class="row muted">⏰ ' + esc(s.hours) + '</div>' : '') + (s.dock ? '<div class="row muted">📌 ' + esc(s.dock) + '</div>' : '') +
+            (s.addr ? '<div class="row">' + esc(s.addr) + '</div>' : '') + ((s.drop || []).length ? '' : (s.hours ? '<div class="row muted">⏰ ' + esc(s.hours) + '</div>' : '') + (s.dock ? '<div class="row muted">📌 ' + esc(s.dock) + '</div>' : '')) +
             '<div class="items">' + items + ' · 총 ' + won(s.bundle) + unit + (s.bl.length ? '<br><span class="muted">BL ' + esc(s.bl.join(', ')) + '</span>' : '') + '</div>' +
-            (s.mgr.length ? '<div class="row">' + tels(s.mgr) + '</div>' : '') +
+            ((s.drop || []).length ? dropHtml(s.drop) : s.mgr.length ? '<div class="row">' + tels(s.mgr) + '</div>' : '') +
             '<div class="btns">' + navLinks(s.fc, s.addr, s.lat, s.lng) +
             '<label class="btn main' + (g.length ? ' done' : '') + '">' + (busy[bk(s)] ? '<span class="spin"></span> 올리는 중…' : g.length ? '✅ 인수증 올림 (' + esc(String(g[g.length - 1].at).slice(11, 16)) + (g.length > 1 ? ' · ' + g.length + '장' : '') + ') · 다시 올리기' : '📷 싸인 받은 거래명세서 사진 올리기') +
             '<input type="file" accept="image/*" capture="environment" data-fc="' + esc(s.fc) + '" data-tk="' + esc(s.tk || '') + '"></label></div></div>';

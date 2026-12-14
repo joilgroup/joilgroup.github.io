@@ -370,6 +370,7 @@
   }
   return {
     parse: function (text, tab) { return dispParse(text, dispIsKurly(tab)); },
+    dropDetail: function (tab) { return dispIsKurly(tab); }, // 컬리: 공지 창에 '하차 상세'(사진으로 오는 층·도크·연락처 표를 글로)
     pasteHint: function () { return '동방 엑셀에서 C열(출발센터)부터 AF열까지 데이터만 복사해서 붙여넣으세요 (날짜별로 나눠 저장, 이미 있는 줄은 건너뜀)'; },
     addrFlag: destFlag,
     orderWarn: function (orders) { var dn = destDiffCount(orders); return dn ? ' <span class="small" style="color:#C0392B">주소록과 다른 주소 ' + dn + '줄</span>' : ''; },

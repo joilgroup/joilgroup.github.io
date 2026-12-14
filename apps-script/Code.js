@@ -2502,12 +2502,13 @@ function dispMoveOrders_(session, req) {
   } finally { lock.releaseLock(); }
 }
 /** 오더 고치기: 정해진 칸만 (호차·순서·가져오기 키는 그대로) */
-var DISP_EDIT_KEYS = ['bundle', 'kg', 'item', 'fc', 'addr', 'hours', 'dock', 'm1', 'm2', 'm3', 'rsv', 'rsvCode']; // rsv·rsvCode: 삼다수 쿠팡 예약시간·코드
+var DISP_EDIT_KEYS = ['bundle', 'kg', 'item', 'fc', 'addr', 'hours', 'dock', 'm1', 'm2', 'm3', 'rsv', 'rsvCode', 'drop']; // rsv·rsvCode: 삼다수 쿠팡 예약시간·코드 · drop: 컬리 하차 상세(여러 줄)
 function dispEditOrder_(session, req) {
   var cust = dispCust_(req.cust), date = dispDate_(req.date), patch = req.patch || {}, sh = headerSheet_(SHEET_DISP_ORD, DISP_ORD_HEADER);
   var f = findRow_(SHEET_DISP_ORD, DISP_ORD_HEADER, req.id); if (!f || String(f.raw[1]) !== cust || textDate_(f.raw[2]) !== date) throw new Error('오더를 찾을 수 없어요.');
   var d = parseJson_(f.raw[4], {});
-  DISP_EDIT_KEYS.forEach(function (k) { if (patch.hasOwnProperty(k)) d[k] = String(patch[k] == null ? '' : patch[k]).trim().slice(0, 300); });
+  DISP_EDIT_KEYS.forEach(function (k) { if (patch.hasOwnProperty(k)) d[k] = String(patch[k] == null ? '' : patch[k]).trim().slice(0, k === 'drop' ? 2000 : 300); });
+  if (d.drop === '') delete d.drop;
   if (!d.fc) throw new Error('센터명은 비울 수 없어요.');
   d.editedBy = session.name; d.editedAt = now_();
   sh.getRange(f.row, 5).setValue(JSON.stringify(d));
@@ -2696,7 +2697,7 @@ function drvGet_(t) {
   // 합차면 묶인 호차의 착지까지 (착지마다 어느 호차 것인지 tk로 · 인수증은 그 호차에 올라가요)
   grp.forEach(function (g) { dispOrders_(g.cust, function (d) { return d === tr.date; }).forEach(function (o) { if (o.truck === g.no) { o.g = g; orders.push(o); } }); });
   if (many && orders.every(function (o) { return o.seq > 100000; })) orders.sort(function (a, b) { return a.seq - b.seq; }); // 화면에서 '추천 순서로' 정한 합차 하차 순서
-  var stops = [], by = {};
+  var stops = [], by = {}; var dropTxt = function (v) { return String(v == null ? '' : v).replace(/\r/g, '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\n'); };
   orders.forEach(function (o) {
     var d = o.d || {}, k = (many ? o.g.token + '|' : '') + (d.fc || '-') + '|' + String([d.m1, d.m2, d.m3].filter(function (x) { x = String(x == null ? '' : x).trim(); return x && x !== '0'; }).join('/') || d.tel || '').replace(/\s/g, ''), v0 = function (x) { x = String(x == null ? '' : x).trim(); return x === '0' ? '' : x; }; // 동방 엑셀의 '0'은 빈 값
     var s = by[k] || (by[k] = { fc: d.fc || '-', tk: o.g.token, addr: v0(d.addr), hours: v0(d.hours), dock: v0(d.dock), mgr: [d.m1, d.m2, d.m3].concat(d.m1 || d.m2 || d.m3 ? [] : String(d.tel || '').split(' / ')).map(v0).filter(Boolean), items: {}, bundle: 0, kg: 0, bl: [] });
@@ -2706,6 +2707,7 @@ function drvGet_(t) {
     if (pm) { s.pkg = (s.pkg || 0) + Number(pm[1]); s.pkgItems = s.pkgItems || {}; s.pkgItems[it] = (s.pkgItems[it] || 0) + Number(pm[1]); }
     else { var n = Number(String(d.bundle || '').replace(/[,\s]/g, '')) || 0; s.bundle += n; s.items[it] = (s.items[it] || 0) + n; }
     s.kg += Number(String(d.kg || '').replace(/[,\s]/g, '')) || 0; if (d.bl && s.bl.indexOf(d.bl) === -1) s.bl.push(d.bl);
+    var dt = dropTxt(d.drop); if (dt) { s.drop = s.drop || []; if (s.drop.indexOf(dt) === -1) s.drop.push(dt); } // 컬리 하차 상세 (있을 때만 붙여요)
   });
   if (many) { // 합차: 같은 주소(다른 탭 착지 포함)는 이어서 · 주소가 처음 나온 순서대로
     var ak = function (s) { var t = String(s.addr || s.fc).replace(/\([^)]*\)/g, ' ').replace(/,/g, ' ').split(/\s+/).filter(Boolean); return t.slice(0, 1).join('').slice(0, 2) + '|' + t.slice(2).filter(function (x) { return !/(층|호)$|^\d+F$|^B\d+$/i.test(x); }).join(''); }, ks = [];

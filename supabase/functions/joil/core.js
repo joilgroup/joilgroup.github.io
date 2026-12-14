@@ -15,7 +15,7 @@ var DISP_STATUS = ['배차전', '배차완료', '정보넘김', '회차', '정�
 var DISP_TRK_FIELDS = ['car', 'driver', 'phone', 'time', 'ton', 'memo'];
 var DISP_JOIN_KEYS = ['car', 'driver', 'phone', 'time', 'ton', 'status'];
 var DISP_PATCH_KEYS = DISP_TRK_FIELDS.concat(['status', 'retCost', 'wait', 'support', 'join', 'rev', 'cost']);
-var DISP_EDIT_KEYS = ['bundle', 'kg', 'item', 'fc', 'addr', 'hours', 'dock', 'm1', 'm2', 'm3', 'rsv', 'rsvCode'];
+var DISP_EDIT_KEYS = ['bundle', 'kg', 'item', 'fc', 'addr', 'hours', 'dock', 'm1', 'm2', 'm3', 'rsv', 'rsvCode', 'drop']; // drop: 컬리 하차 상세(여러 줄)
 var DISP_RATE_TONS = ['1톤', '2.5톤', '3.5톤', '5톤', '8톤', '11톤', '14톤', '18톤'];
 var PLACE_PHOTO_MAX = 2;
 var PARTNER_ACTIONS = ['me', 'logout', 'changePassword', 'publicSettings', 'dispatch.search', 'dispatch.tabs', 'dispatch.day', 'dispatch.dayAll', 'dispatch.save', 'dispatch.stamp', 'dispatch.geo', 'dispatch.receipt', 'dispatch.rates', 'dispatch.must', 'dispatch.notes', 'loading.list', 'loading.photo', 'drivers.list', 'drivers.save', 'dispatch.events', 'dispatch.times'];
@@ -505,7 +505,8 @@ export function makeServer(sql, opts) {
   async function findOrder(cust, date, id) { var r = (await Q(sql, 'select * from disp_orders where id = $1', [String(id || '')]))[0]; if (!r || r.cust !== cust || r.date !== date) throw err('오더를 찾을 수 없어요.'); return r; }
   async function dispEditOrder(session, req) {
     var cust = dispCust(req.cust), date = dispDate(req.date), patch = req.patch || {}, r = await findOrder(cust, date, req.id), d = parseJson(r.data, {}) || {};
-    DISP_EDIT_KEYS.forEach(function (k) { if (Object.prototype.hasOwnProperty.call(patch, k)) d[k] = String(patch[k] == null ? '' : patch[k]).trim().slice(0, 300); });
+    DISP_EDIT_KEYS.forEach(function (k) { if (Object.prototype.hasOwnProperty.call(patch, k)) d[k] = String(patch[k] == null ? '' : patch[k]).trim().slice(0, k === 'drop' ? 2000 : 300); });
+    if (d.drop === '') delete d.drop;
     if (!d.fc) throw err('센터명은 비울 수 없어요.');
     d.editedBy = session.name; d.editedAt = nowTxt();
     await Q(sql, 'update disp_orders set data = $2::text::json where id = $1', [r.id, JSON.stringify(d)]);
@@ -722,7 +723,7 @@ export function makeServer(sql, opts) {
     var tr = await drvFind(t), grp = await drvGroup(tr), many = grp.length > 1, orders = [];
     for (var g of grp) (await dispOrdersDay(sql, g.cust, tr.date)).forEach(function (o) { if (o.truck === g.no) { o.g = g; orders.push(o); } });
     if (many && orders.every(function (o) { return o.seq > 100000; })) orders.sort(function (a, b) { return a.seq - b.seq; });
-    var stops = [], by = {};
+    var stops = [], by = {}; var dropTxt = function (v) { return String(v == null ? '' : v).replace(/\r/g, '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\n'); };
     orders.forEach(function (o) {
       var d = o.d || {}, k = (many ? o.g.token + '|' : '') + (d.fc || '-') + '|' + String([d.m1, d.m2, d.m3].filter(function (x) { x = String(x == null ? '' : x).trim(); return x && x !== '0'; }).join('/') || d.tel || '').replace(/\s/g, ''), v0 = function (x) { x = String(x == null ? '' : x).trim(); return x === '0' ? '' : x; };
       var s = by[k] || (by[k] = { fc: d.fc || '-', tk: o.g.token, addr: v0(d.addr), hours: v0(d.hours), dock: v0(d.dock), mgr: [d.m1, d.m2, d.m3].concat(d.m1 || d.m2 || d.m3 ? [] : String(d.tel || '').split(' / ')).map(v0).filter(Boolean), items: {}, bundle: 0, kg: 0, bl: [] });
@@ -731,6 +732,7 @@ export function makeServer(sql, opts) {
       if (pm) { s.pkg = (s.pkg || 0) + Number(pm[1]); s.pkgItems = s.pkgItems || {}; s.pkgItems[it] = (s.pkgItems[it] || 0) + Number(pm[1]); }
       else { var n = Number(String(d.bundle || '').replace(/[,\s]/g, '')) || 0; s.bundle += n; s.items[it] = (s.items[it] || 0) + n; }
       s.kg += Number(String(d.kg || '').replace(/[,\s]/g, '')) || 0; if (d.bl && s.bl.indexOf(d.bl) === -1) s.bl.push(d.bl);
+      var dt = dropTxt(d.drop); if (dt) { s.drop = s.drop || []; if (s.drop.indexOf(dt) === -1) s.drop.push(dt); } // 컬리 하차 상세 (있을 때만 붙여요)
     });
     if (many) {
       var ak = function (s) { var t = String(s.addr || s.fc).replace(/\([^)]*\)/g, ' ').replace(/,/g, ' ').split(/\s+/).filter(Boolean); return t.slice(0, 1).join('').slice(0, 2) + '|' + t.slice(2).filter(function (x) { return !/(층|호)$|^\d+F$|^B\d+$/i.test(x); }).join(''); }, ks = [];
