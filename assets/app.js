@@ -3590,6 +3590,7 @@
     var months = []; for (var mm = f.from; mm <= f.to; mm = addMonths(mm, 1)) months.push(mm);
     var cols = [['k', '매출처', 'left'], ['n', '건수'], ['s', '매출'], ['b', '매입'], ['p', '이익'], ['r', '이익률']];
     var cell = function (x) { return '<td class="num">' + won(x.n) + '</td><td class="num">' + won(x.s) + '</td><td class="num">' + won(x.b) + '</td><td class="num' + (x.p < 0 ? ' neg' : '') + '">' + won(x.p) + '</td><td class="num' + (x.r != null && x.r < 0 ? ' neg' : '') + '">' + pctText(x.r) + '</td>'; };
+    var one = list.length === 1 && (f.sel.cust || []).length === 1; if (one && v.autoK !== list[0].k) { v.open = {}; v.open[list[0].k] = 1; v.autoK = list[0].k; } else if (!one && v.autoK) { delete v.open[v.autoK]; v.autoK = ''; } // 매출처 하나만 고르면 월별을 처음부터 펼쳐요(접을 수는 있어요)
     var shown = list.slice(0, v.limit);
     box.innerHTML = '<div class="row-between" style="flex-wrap:wrap;gap:10px;margin-bottom:10px"><div><div class="eyebrow">Customers · 매출처별 실적</div><h3>매출처별 건수 · 매출 · 매입 · 이익 <span class="muted small">' + won(list.length) + '곳 · ' + esc(f.from === f.to ? f.from : f.from + ' ~ ' + f.to) + '</span></h3></div>' +
       '<div class="actions"><button class="btn btn-sm" id="ctOpenAll">' + (Object.keys(v.open).length ? '월별 모두 접기' : '월별 모두 펼치기') + '</button><button class="btn btn-sm" id="ctX"' + (list.length ? '' : ' disabled') + '>엑셀</button><button class="btn btn-sm" id="ctPdf"' + (list.length ? '' : ' disabled') + '>PDF</button></div></div>' +
@@ -3718,7 +3719,7 @@
   var SORT_PRESETS = [['profit', -1, '이익 높은 순'], ['rate', 1, '이익률 낮은 순'], ['profit', 1, '손실 큰 순'], ['drate', 1, '이익률 하락 큰 순'], ['n', -1, '건수 많은 순']];
 
   function drawGroup() {
-    var an = state.an, f = an.f, dim = an.dim, def = dimDef(dim);
+    var an = state.an, f = an.f, one = (f.sel.cust || []).length === 1, dim = one && an.dim === 'cust' ? 'route' : an.dim, def = dimDef(dim); // 매출처 하나만 고르면 매출처 순위 대신 경로 조합(그 업체 분석에 집중)
     var isRoute = dim === 'route';
     var group = function (rows) {
       var g = {};
@@ -3758,7 +3759,7 @@
     $('#anGroup').innerHTML =
       '<div class="row-between" style="flex-wrap:wrap;gap:10px;margin-bottom:12px"><div><div class="eyebrow">Ranking · 묶어 보기</div><h3>' + esc(def[1]) + '별 ' + (isRoute ? '수익' : '순위') + ' <span class="muted small">' + won(list.length) + '개</span></h3></div>' +
       '<div class="actions"><input class="input input-sm" id="anGQ" placeholder="' + esc(def[1]) + ' 찾기" value="' + esc(an.groupQ) + '" style="width:200px"><button class="btn btn-sm" id="anGX">엑셀</button></div></div>' +
-      '<div class="tabs-line" id="anDims">' + AN_DIMS.filter(function (d) { return d[0] !== 'cat' || (an.hasCats && f.withCats); }).map(function (d) { return '<button type="button" data-d="' + d[0] + '" class="' + (d[0] === dim ? 'on' : '') + '">' + d[1] + ((f.sel[d[0]] || []).length ? ' <span class="cnt">' + f.sel[d[0]].length + '</span>' : '') + '</button>'; }).join('') + '</div>' +
+      '<div class="tabs-line" id="anDims">' + AN_DIMS.filter(function (d) { return (d[0] !== 'cat' || (an.hasCats && f.withCats)) && !(one && d[0] === 'cust'); }).map(function (d) { return '<button type="button" data-d="' + d[0] + '" class="' + (d[0] === dim ? 'on' : '') + '">' + d[1] + ((f.sel[d[0]] || []).length ? ' <span class="cnt">' + f.sel[d[0]].length + '</span>' : '') + '</button>'; }).join('') + '</div>' +
       '<div class="toolbar">' +
       '<div class="chips" id="anPresets">' + SORT_PRESETS.filter(function (p) { return p[0] !== 'drate' || hasCmp; }).map(function (p, i) { return '<button type="button" class="chip' + (presetOn(p) ? ' on' : '') + '" data-pi="' + SORT_PRESETS.indexOf(p) + '">' + p[2] + '</button>'; }).join('') + '</div>' +
       '<span class="small muted" style="margin-left:auto">최소 건수</span><select class="input input-sm" id="anMinN" style="width:auto">' + [1, 30, 60, 90].map(function (n) { return '<option' + (an.minN === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +

@@ -28,7 +28,13 @@ T.run(async function () {
   await p.click('#anCustChips [data-ck="가짜화주A"]'); await p.waitForTimeout(300);
   await p.click('#anCustChips [data-ck="가짜화주B"]'); await p.waitForTimeout(300);
   ok('빠른 선택: 누르면 그 업체 하나만', (await picked()) === '가짜화주B', await picked());
+  var dims = function () { return p.$$eval('#anDims button', function (l) { return l.map(function (x) { return x.textContent.trim(); }).join(','); }); };
+  ok('업체 하나: 매출처 순위 대신 경로 조합 · 매출처 탭 없음', !/매출처/.test(await dims()) && /경로 조합별 수익/.test(await T.text(p, '#anGroup')), await dims());
+  ok('업체 하나: 매출처별 표 월별 자동 펼침', (await p.$$('#anCustTbl tr.ct-sub')).length === 3 && !!(await p.$('#anCustTbl tr.ct-row.open')));
+  await p.click('#anCustTbl tr.ct-row'); await p.waitForTimeout(200);
+  ok('업체 하나: 접으면 접힌 채로', (await p.$$('#anCustTbl tr.ct-sub')).length === 0);
   await p.click('#anCustChips [data-ck="가짜화주A"]', { modifiers: ['Control'] }); await p.waitForTimeout(300);
+  ok('업체 여러 개: 매출처 탭 다시 · 자동 펼침 없음', /매출처/.test(await dims()) && (await p.$$('#anCustTbl tr.ct-sub')).length === 0, await dims());
   ok('빠른 선택: Ctrl 누르고 누르면 여러 개', (await picked()) === '가짜화주A,가짜화주B', await picked());
   await p.click('#anCustChips [data-ck="가짜화주B"]', { modifiers: ['Control'] }); await p.waitForTimeout(300);
   ok('빠른 선택: Ctrl 누르고 다시 누르면 빠짐', (await picked()) === '가짜화주A', await picked());
