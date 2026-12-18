@@ -2112,7 +2112,7 @@ function ownerCover_(cal, from, to) {
 var SHEET_DISP_ORD = '배차오더';
 var DISP_ORD_HEADER = ['ID', '업체', '날짜', '키', '데이터', '호차', '순서', '등록자', '등록일시', '내부공지', '기사공지'];
 var SHEET_DISP_TRK = '배차호차';
-var DISP_TRK_HEADER = ['업체', '날짜', '호차', '차량정보', '운전원', '연락처', '입차시간', '톤수', '메모', '수정자', '수정일시', '링크코드', '상태', '회차비용', '대기료', '운송료지원', '합차', '매출', '매입'];
+var DISP_TRK_HEADER = ['업체', '날짜', '호차', '차량정보', '운전원', '연락처', '입차시간', '톤수', '메모', '수정자', '수정일시', '링크코드', '상태', '회차비용', '대기료', '운송료지원', '합차', '매출', '매입', '배차업체']; // 배차업체: 차를 준 운송업체명·전화(직원만 · 차도리 '기타')
 /* 합차: 같은 날짜·같은 업체의 다른 탭 호차를 같은 차로 묶어요. 연결된 호차의 '합차' 칸 = 기준 호차의 링크코드 (호차 번호는 바뀔 수 있어서) */
 var DISP_STATUS = ['배차전', '배차완료', '정보넘김', '회차', '정보변경', '조일배차']; // 조일배차 = 우리가 직접 배차
 /** 예전 상태 이름 맞추기: 배차중 → 배차전(빈 값), 차량변경 → 정보변경 */
@@ -2128,7 +2128,7 @@ function dispCust_(c) { c = String(c || '').trim(); if (!c) throw new Error('업
 function dispDate_(d) { d = String(d || '').trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('날짜 형식은 YYYY-MM-DD 입니다: ' + d); return d; }
 function dispOrdRow_(r) { return { id: String(r[0]), cust: String(r[1]), date: textDate_(r[2]), key: String(r[3]), d: parseJson_(r[4], {}), truck: r[5] === '' ? '' : Number(r[5]), seq: Number(r[6]) || 0, by: String(r[7] || ''), at: fmt_(r[8]), noteIn: dispTxt_(r[9]), noteDrv: dispTxt_(r[10]) }; }
 function dispTxt_(v) { return String(v == null ? '' : v).replace(/^'/, ''); }
-function dispTrkRow_(r) { return { cust: String(r[0]), date: textDate_(r[1]), no: Number(r[2]), car: dispTxt_(r[3]), driver: dispTxt_(r[4]), phone: dispTxt_(r[5]), time: dispTxt_(r[6]), ton: dispTxt_(r[7]), memo: dispTxt_(r[8]), by: String(r[9] || ''), at: fmt_(r[10]), token: String(r[11] || ''), status: dispStatus_(r[12]), retCost: Number(r[13]) || 0, wait: Number(r[14]) || 0, support: Number(r[15]) || 0, join: dispTxt_(r[16]), rev: r[17] === '' || r[17] == null ? null : Number(r[17]), cost: r[18] === '' || r[18] == null ? null : Number(r[18]) }; }
+function dispTrkRow_(r) { return { cust: String(r[0]), date: textDate_(r[1]), no: Number(r[2]), car: dispTxt_(r[3]), driver: dispTxt_(r[4]), phone: dispTxt_(r[5]), time: dispTxt_(r[6]), ton: dispTxt_(r[7]), memo: dispTxt_(r[8]), by: String(r[9] || ''), at: fmt_(r[10]), token: String(r[11] || ''), status: dispStatus_(r[12]), retCost: Number(r[13]) || 0, wait: Number(r[14]) || 0, support: Number(r[15]) || 0, join: dispTxt_(r[16]), rev: r[17] === '' || r[17] == null ? null : Number(r[17]), cost: r[18] === '' || r[18] == null ? null : Number(r[18]), src: dispTxt_(r[19]) }; }
 function dispTrkSheet_() { return headerSheet_(SHEET_DISP_TRK, DISP_TRK_HEADER); }
 /* 그날(그 달) 줄만 읽기: 업체·날짜 두 칸만 먼저 훑어 맞는 줄 번호를 찾고 → 그 줄 덩어리만 꺼내 읽어요.
    시트 전체(몇 달치 오더 데이터)를 매번 읽지 않아서 데이터가 쌓여도 빨라요. 한 요청 안에서는 훑은 결과를 같이 써요(ROWS_MEMO_) */
@@ -2245,7 +2245,7 @@ function dispScrub_(out, session) {
     if (!cost) (r.trucks || []).forEach(function (t) { delete t.retCost; delete t.wait; delete t.support; });
     if (!canCost_(session)) (r.trucks || []).forEach(function (t) { delete t.rev; delete t.cost; }); // 매출은 분석 권한만 (협력사도 안 봐요)
     if (partner) (r.orders || []).forEach(function (o) { o.noteIn = ''; });
-    if (partner) (r.trucks || []).forEach(function (t) { t.join = ''; }); // 합차는 표시(jn)만 · 다른 탭 호차의 링크코드는 안 보내요
+    if (partner) (r.trucks || []).forEach(function (t) { t.join = ''; delete t.src; }); // 배차 업체는 직원만 · 합차는 표시(jn)만 · 다른 탭 호차의 링크코드는 안 보내요
     return r;
   };
   if (out && out.byKey) Object.keys(out.byKey).forEach(function (k) { one(out.byKey[k]); }); else one(out);
@@ -2378,7 +2378,7 @@ function dispStampGc_() {
 function dispTouched_(req, out) { dispTouch_(req.cust, req.date); return out; }
 function dispStamps_(keys, date) { date = dispDate_(date); var pr = PropertiesService.getScriptProperties(), o = {}; (keys || []).slice(0, 20).forEach(function (k) { o[k] = Number(pr.getProperty(dispStampKey_(String(k), date))) || 0; }); return o; }
 /** 바뀐 칸만 보낸 저장(patch)을 지금 서버에 있는 호차들과 합쳐서 전체 목록으로 만들어요 (다른 사람이 바꾼 칸은 그대로 둠) */
-var DISP_PATCH_KEYS = DISP_TRK_FIELDS.concat(['status', 'retCost', 'wait', 'support', 'join', 'rev', 'cost']);
+var DISP_PATCH_KEYS = DISP_TRK_FIELDS.concat(['status', 'retCost', 'wait', 'support', 'join', 'rev', 'cost', 'src']);
 function dispMerge_(cust, date, req) {
   var list = dispTrkAt_(cust, date).map(function (x) { return dispTrkRow_(x.v); }), used = []; // 그 날짜 호차 줄만 읽어요
   var byTok = function (tok) { return tok ? list.filter(function (t) { return t.token === tok; })[0] : null; };
@@ -2387,7 +2387,7 @@ function dispMerge_(cust, date, req) {
   var pt = (req.trucks || []).slice().sort(function (a, b) { return (a.token ? 0 : 1) - (b.token ? 0 : 1); }); // 링크 코드 있는 호차부터 (번호가 밀린 경우)
   pt.forEach(function (p) {
     var x = byTok(p.token) || byNo(Number(p.from != null ? p.from : p.no));
-    if (!x) { x = { no: Number(p.no), token: '', car: '', driver: '', phone: '', time: '', ton: '', memo: '', status: '', retCost: 0, wait: 0, support: 0, join: '', rev: null, cost: null }; list.push(x); }
+    if (!x) { x = { no: Number(p.no), token: '', car: '', driver: '', phone: '', time: '', ton: '', memo: '', status: '', retCost: 0, wait: 0, support: 0, join: '', rev: null, cost: null, src: '' }; list.push(x); }
     used.push(x); x.no = Math.max(1, Math.round(Number(p.no)) || 1);
     var set = p.set || {}; DISP_PATCH_KEYS.forEach(function (k) { if (set[k] !== undefined) x[k] = set[k]; });
   });
@@ -2430,7 +2430,7 @@ function dispSave_(session, req) {
       var jn = String(t.join !== undefined ? t.join || '' : o.join || ''); if (!/^[0-9a-f]{20}$/.test(jn) || jn === tok) jn = ''; // 예전 화면은 합차 칸을 안 보내요 → 그대로 둠
       var fix = function (k) { return cost && t[k] !== undefined ? (t[k] === '' || t[k] == null ? '' : Math.max(0, Math.min(Math.round(Number(String(t[k]).replace(/[^0-9.]/g, ''))) || 0, 100000000))) : (o[k] == null ? '' : o[k]); };
       var rv = fix('rev'), cv = fix('cost'); // 매출·매입 직접 입력(실제 마감 금액): 분석 권한만 · 빈 값 = 단가로 계산
-      return [cust, "'" + date, no].concat(DISP_TRK_FIELDS.map(function (k) { return "'" + String(t[k] || '').slice(0, 300); })).concat([session.name, now_(), tok, stt]).concat(c3).concat([jn ? "'" + jn : '', rv, cv]);
+      return [cust, "'" + date, no].concat(DISP_TRK_FIELDS.map(function (k) { return "'" + String(t[k] || '').slice(0, 300); })).concat([session.name, now_(), tok, stt]).concat(c3).concat([jn ? "'" + jn : '', rv, cv, "'" + String(!partner && t.src !== undefined ? t.src == null ? '' : t.src : o.src || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 100)]);
     });
     if (hit.length && hit[hit.length - 1] - hit[0] === hit.length - 1) {
       var top = hit[0] + 2, k = Math.min(hit.length, add.length);
@@ -4345,7 +4345,7 @@ function sbPlan_() {
   return [
     ['accounts', SHEET_USERS, USER_COLS, function (r) { return { id: String(r[0]), name: sbT_(r[1]), role: sbT_(r[2]), status: sbT_(r[3]), pw_hash: String(r[4]), salt: String(r[5]), must_change: sbYN_(r[6]), created_at: sbT_(r[7]), last_login: sbT_(r[8]), perms: r[9] === '' || r[9] == null ? null : String(r[9]), disp_tabs: sbT_(r[10]) }; }],
     ['disp_orders', SHEET_DISP_ORD, DISP_ORD_HEADER, function (r, row) { return { id: String(r[0]), cust: String(r[1]), date: textDate_(r[2]), key: String(r[3]), data: parseJson_(r[4], {}) || {}, truck: r[5] === '' ? null : Number(r[5]), seq: Number(r[6]) || 0, by_name: sbT_(r[7]), at: sbT_(r[8]), note_in: sbT_(r[9]), note_drv: sbT_(r[10]), sheet_row: row }; }],
-    ['disp_trucks', SHEET_DISP_TRK, DISP_TRK_HEADER, function (r, row) { return { cust: String(r[0]), date: textDate_(r[1]), no: Number(r[2]) || 0, car: sbT_(r[3]), driver: sbT_(r[4]), phone: sbT_(r[5]), time: sbT_(r[6]), ton: sbT_(r[7]), memo: sbT_(r[8]), by_name: sbT_(r[9]), at: sbT_(r[10]), token: String(r[11] || ''), status: sbT_(r[12]), ret_cost: Number(r[13]) || 0, wait: Number(r[14]) || 0, support: Number(r[15]) || 0, join_tk: sbT_(r[16]), rev: sbN_(r[17]), cost: sbN_(r[18]), sheet_row: row }; }],
+    ['disp_trucks', SHEET_DISP_TRK, DISP_TRK_HEADER, function (r, row) { return { cust: String(r[0]), date: textDate_(r[1]), no: Number(r[2]) || 0, car: sbT_(r[3]), driver: sbT_(r[4]), phone: sbT_(r[5]), time: sbT_(r[6]), ton: sbT_(r[7]), memo: sbT_(r[8]), by_name: sbT_(r[9]), at: sbT_(r[10]), token: String(r[11] || ''), status: sbT_(r[12]), ret_cost: Number(r[13]) || 0, wait: Number(r[14]) || 0, support: Number(r[15]) || 0, join_tk: sbT_(r[16]), rev: sbN_(r[17]), cost: sbN_(r[18]), src: sbT_(r[19]), sheet_row: row }; }],
     ['receipts', SHEET_RECEIPTS, RECEIPT_HEADER, function (r) { return { id: String(r[0]), cust: String(r[1]), date: textDate_(r[2]), no: Number(r[3]) || 0, fc: sbT_(r[4]), file_id: String(r[5]), at: sbT_(r[6]), size: Number(r[7]) || 0 }; }],
     ['drivers', SHEET_DRIVERS, DRIVER_HEADER, function (r) { return { id: String(r[0]), car: sbT_(r[1]), driver: sbT_(r[2]), phone: sbT_(r[3]), ton: sbT_(r[4]), memo: sbT_(r[5]), pin: sbYN_(r[6]), n: Number(r[7]) || 0, last: textDate_(r[8]), by_name: sbT_(r[9]), at: sbT_(r[10]), birth: sbT_(r[11]), org: sbT_(r[12]), black: sbT_(r[13]) }; }],
     ['loading_places', SHEET_LOADING, LOADING_HEADER, function (r) { return { id: String(r[0]), name: sbT_(r[1]), addr: sbT_(r[2]), time: sbT_(r[3]), contact: sbT_(r[4]), memo: sbT_(r[5]), by_name: sbT_(r[6]), at: sbT_(r[7]), rate_from: sbT_(r[8]), cust: sbT_(r[9]), manager: sbT_(r[10]) }; }],

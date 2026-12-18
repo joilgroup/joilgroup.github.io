@@ -7789,12 +7789,13 @@
     if (!DISP_TABS.some(function (t) { return t[0] === st.tab; })) st.tab = DISP_TABS[0][0];
   }
   /* ── 여러 사람이 같이 볼 때: 바뀐 칸만 저장 + 15초마다 조용히 확인해서 다른 사람 변경을 그 칸만 반영 ── */
-  var DISP_SYNC_KEYS = ['car', 'driver', 'phone', 'time', 'ton', 'memo', 'status', 'retCost', 'wait', 'support', 'join', 'rev', 'cost'];
+  var DISP_SYNC_KEYS = ['car', 'driver', 'phone', 'time', 'ton', 'memo', 'status', 'retCost', 'wait', 'support', 'join', 'rev', 'cost', 'src'];
   function dispNv(v) { return v == null ? '' : String(v); }
   function dispPrep(r, tab, date, key) {
     r = r || { orders: [], trucks: [], days: {}, receipts: [] }; r.tab = tab; r.date = date; r.key = key;
     r.orders.forEach(function (x) { dispCleanD(x.d); }); r.trucks.forEach(function (x) { x.status = dispStatusFix(x.status); });
     if (r.trucks.some(function (x) { return 'join' in x; })) dispState().joinOk = 1; // 서버(Code.js)가 합차 칸을 아는 버전
+    if (r.trucks.some(function (x) { return 'src' in x; })) dispState().srcOk = 1; // 서버가 '배차 업체' 칸을 아는 버전 (예전이면 칸을 안 보여요)
     return r;
   }
   /** 서버에서 마지막으로 받은 상태(이것과 다른 칸 = 내가 고쳤는데 아직 저장 안 된 칸) */
@@ -8793,7 +8794,7 @@
       } });
   }
   /* ───────── 변경 이력 (서버 DB 트리거가 자동으로 남긴 것 · 금액 칸은 분석 권한자에게만 와요) ───────── */
-  var HIST_LBL = { car: '차량정보', driver: '운전원', phone: '연락처', time: '입차시간', ton: '톤수', memo: '메모', status: '상태', no: '호차', truck: '호차', ret_cost: '회차비용', wait: '대기료', support: '운송료지원', join_tk: '합차', rev: '매출', cost: '매입',
+  var HIST_LBL = { car: '차량정보', driver: '운전원', phone: '연락처', time: '입차시간', ton: '톤수', memo: '메모', status: '상태', no: '호차', truck: '호차', ret_cost: '회차비용', wait: '대기료', support: '운송료지원', join_tk: '합차', rev: '매출', cost: '매입', src: '배차 업체',
     note_in: '내부 공지', note_drv: '기사 공지', date: '날짜', cust: '탭', 'd.fc': '센터', 'd.bundle': '번들', 'd.kg': '중량', 'd.item': '품목', 'd.addr': '주소', 'd.hours': '하차시간', 'd.dock': '도크', 'd.rsv': '예약시간', 'd.rsvCode': '예약코드',
     name: '이름', role: '권한', status_: '사용', perms: '메뉴 권한', disp_tabs: '배차 탭', must_change: '비밀번호 변경 필요', pw_hash: '비밀번호', price: '단가', start: '적용시작일', from: '출발', to: '도착', fc: '센터', note: '멘트', ptn: '협력사에도', drv: '기사에게도', lock: '시간고정', dest: '도착', tabs: '탭 목록', id: '아이디', created_at: '만든 날' };
   var HIST_TBL = { truck: '호차', order: '오더', rate: '단가표', note: '도착지 특이사항', price: '월별 단가', code: '차도리 코드', tab: '탭', map: '센터도착', account: '계정' };
@@ -9012,6 +9013,30 @@
         };
       } });
   }
+  /* 호차 '배차 업체' (025): 조일배차 등 다른 운송업체가 차를 준 호차에 그 업체명·전화를 적어 둬요 → 차도리 엑셀 '기타' 칸. 직원만 (협력사는 서버가 지워서 보냄) */
+  function srcOk() { return !isPartner() && !!dispState().srcOk; }
+  function srcClean(v) { return String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 100); }
+  /** 자동완성: 이 업체에서 최근 쓴 값 (받아 둔 날짜·월 화면 + 이 기기에 남긴 것) */
+  function srcList() {
+    var st = dispState(), seen = {}, out = [], add = function (v) { v = srcClean(v); if (v && !seen[v]) { seen[v] = 1; out.push(v); } };
+    (local('get', 'joil-src|' + st.cust) || []).forEach(add);
+    var tabsOf = function (o) { if (o) Object.keys(o).forEach(function (k) { var X = o[k]; if (X && X.trucks) X.trucks.forEach(function (t) { add(t.src); }); }); };
+    tabsOf(st.tabs); if (st.dayCache) Object.keys(st.dayCache).forEach(function (k) { if (k.indexOf(st.cust + '|') === 0) tabsOf(st.dayCache[k]); });
+    if (st.mCache && st.mCache.res) st.mCache.res.forEach(function (r) { (r.trucks || []).forEach(function (t) { add(t.src); }); });
+    return out.slice(0, 60);
+  }
+  function srcRemember(v) { v = srcClean(v); if (!v) return; var k = 'joil-src|' + dispState().cust, a = (local('get', k) || []).filter(function (x) { return x !== v; }); a.unshift(v); local('set', k, a.slice(0, 40)); }
+  function srcField(v) { return '<div class="field" style="margin-top:10px"><label>배차 업체 <span class="small muted">(차를 준 업체명·전화 · 차도리 엑셀 \'기타\' 칸)</span></label><input class="input" data-src maxlength="100" list="dpSrcList" autocomplete="off" placeholder="예: ○○운송 010-0000-0000" value="' + esc(v || '') + '"><datalist id="dpSrcList">' + srcList().map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>'; }
+  function openSrc(D, no) {
+    var t = truckInfo(D, no);
+    modal({ eyebrow: D.tab + ' · ' + D.date, title: no + '호차 배차 업체', body: '<p class="muted small" style="margin:0 0 4px">다른 운송업체가 차를 준 경우 그 업체명·전화를 적어 두세요. 직원만 보여요. 비우면 지워요.</p>' + srcField(t.src),
+      foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="srcSave">저장</button>',
+      onMount: function (m, close) {
+        var inp = $('[data-src]', m); setTimeout(function () { inp.focus(); }, 80);
+        inp.onkeydown = function (e) { if (e.key === 'Enter') $('#srcSave', m).click(); };
+        $('#srcSave', m).onclick = function () { var v = srcClean(inp.value); t.src = v; srcRemember(v); dispQueueSave(D.tab); close(); drawDispDay(); toast(no + '호차 배차 업체를 ' + (v ? '저장' : '지웠') + '했어요.'); };
+      } });
+  }
   /** 운임 수정: 회차 비용 · 대기료 · 운송료지원 (분석 권한만) */
   function dispAdmin() { return !!(state.user && state.user.role === 'admin'); }
   function dispReal(t) { return t && t.cost != null && t.cost !== '' && can('analysis'); }
@@ -9023,7 +9048,7 @@
       body: '<p class="muted small" style="margin:0 0 10px">' + (t.status === '회차' ? '회차는 단가표 대신 적은 회차 비용으로 계산해요.' : (cost && cost.total != null ? esc(cost.ton) + ' 기준 단가 ' + won(cost.total) + '원' + (cost.up && cost.max && !isPartner() ? ' (구간 단가 ' + won(cost.max.p0) + '원 + 인상 ' + cost.up + '%)' : '') : '단가표에서 단가를 찾지 못했어요.')) + ' 추가 비용은 체크하고 금액을 넣으세요.</p>' +
         rows.map(function (x) { var v = Number(t[x[0]]) || 0, fixed = x[0] === 'retCost'; return '<div class="fare-row"><label>' + (fixed ? '' : '<input type="checkbox" data-fon="' + x[0] + '"' + (v ? ' checked' : '') + '> ') + '<b>' + x[1] + '</b></label><input class="input input-sm num" inputmode="numeric" data-fv="' + x[0] + '" value="' + (v ? won(v) : '') + '" placeholder="0"' + (fixed || v ? '' : ' disabled') + '><span class="muted small">원</span></div>'; }).join('') +
         (adm ? '<div class="fare-row" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px"><label><input type="checkbox" data-fon="cost"' + (real || opt.real ? ' checked' : '') + '> <b>실제 배차금액</b> <span class="small muted">(넣으면 단가표·추가 비용 대신 이 금액만 매입 · 조일배차처럼 정해진 금액)</span></label><input class="input input-sm num" inputmode="numeric" data-fv="cost" value="' + (real ? won(t.cost) : '') + '"' + (real || opt.real ? '' : ' disabled') + ' placeholder="금액"></div>' : '') +
-        '<div class="fare-sum" id="fareSum"></div>',
+        '<div class="fare-sum" id="fareSum"></div>' + (srcOk() ? srcField(t.src) : ''),
       foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="fareSave">저장</button>',
       onMount: function (m, close) {
         var val = function (k) { var on = k === 'retCost' || $('[data-fon="' + k + '"]', m).checked; return on ? (Math.round(Number(String($('[data-fv="' + k + '"]', m).value).replace(/[^0-9.]/g, ''))) || 0) : 0; };
@@ -9036,6 +9061,7 @@
           if (useReal() && !val('cost')) { toast('실제 배차금액을 넣으세요.', 'err'); return; }
           rows.forEach(function (x) { t[x[0]] = val(x[0]); });
           if (adm) t.cost = useReal() ? val('cost') : '';
+          var si = $('[data-src]', m); if (si) { t.src = srcClean(si.value); srcRemember(t.src); }
           dispQueueSave(D.tab); close(); drawDispDay(); toast(no + '호차 운임을 저장했어요.');
         };
       } });
@@ -9153,12 +9179,12 @@
           '<td class="tt-st"' + rs + '>' + statusSelect(D, no, t) + '</td>' +
           '<td class="tt-act"' + rs + '>' + (blk ? '<div class="tt-blkw">⛔ 블랙 기사</div>' : '') + '<button class="btn btn-sm btn-primary" data-copy="' + esc(key) + '">문자 복사</button>' +
             '<div class="tt-links"><button data-preview="' + esc(key) + '">문자보기</button><button data-link="' + esc(key) + '"' + (t.token ? '' : ' disabled title="저장되면 생겨요"') + '>기사 링크</button><button data-map="' + esc(key) + '">지도</button><button data-xl="' + esc(key) + '" title="차량정보~톤수 5칸을 엑셀 한 줄로 복사">복사</button><button class="tt-more" data-more="' + esc(key) + '" title="더 보기 (줄에서 마우스 오른쪽 클릭해도 돼요)">⋯</button>' +
-            '<span class="tt-hide"><button data-xlrow="' + esc(key) + '">엑셀로 복사</button>' + (code ? '<button data-code="' + esc(code) + '">마감 코드 복사 (' + esc(code) + ')</button>' : '') + (isPartner() ? '' : '<button data-tedit="' + esc(key) + '">오더수정</button><button data-tmove="' + esc(key) + '">오더변경</button><button data-tdate="' + esc(key) + '">날짜 변경</button><button data-thist="' + esc(key) + '">변경 이력</button>') + '<button data-ask="' + esc(key) + '">문의하기</button>' + (can('analysis') && !(ji && !ji.base) ? '<button data-fare="' + esc(key) + '">운임 수정</button>' : '') +
+            '<span class="tt-hide"><button data-xlrow="' + esc(key) + '">엑셀로 복사</button>' + (code ? '<button data-code="' + esc(code) + '">마감 코드 복사 (' + esc(code) + ')</button>' : '') + (isPartner() ? '' : '<button data-tedit="' + esc(key) + '">오더수정</button><button data-tmove="' + esc(key) + '">오더변경</button><button data-tdate="' + esc(key) + '">날짜 변경</button><button data-thist="' + esc(key) + '">변경 이력</button>') + '<button data-ask="' + esc(key) + '">문의하기</button>' + (can('analysis') && !(ji && !ji.base) ? '<button data-fare="' + esc(key) + '">운임 수정</button>' : '') + (srcOk() ? '<button data-tsrc="' + esc(key) + '">배차 업체 ' + (t.src ? '고치기' : '적기') + '</button>' : '') +
               (isPartner() ? '' : (!ji || (ji.base && ji.g) ? '<button data-join="' + esc(key) + '">다른 탭 호차와 합차</button>' : '') + (ji ? '<button data-unjoin="' + esc(key) + '">합차 풀기</button>' : '')) + '</span>' +
             (t.status === '회차' && !isPartner() ? '<button data-recopy="' + esc(key) + '" title="이 호차의 오더를 다시 배차하도록 복사">오더 복사</button>' : '') +
             (rec && !rec.ok && !isPartner() ? '<button data-rec="' + esc(key) + '" title="' + esc('추천 순서: ' + rec.order.map(function (j, k) { return (k + 1) + ' ' + rec.stops[j].fc; }).join(' → ') + ' (직선거리 ' + Math.round(rec.cur) + 'km → ' + Math.round(rec.len) + 'km)') + '">추천 순서로</button>' : '') + '</div></td>' +
           (showCost ? '<td class="tt-cost"' + rs + '>' + truckCostCell(D, no, t, cost) + '</td>' : '') +
-          '<td class="tt-no"' + rs + ' title="' + esc([D.tab, code ? '마감 코드 ' + code + ' (⋯ 메뉴에서 복사)' : '', stops.length ? '인수증 ' + nGot + '/' + stops.length : ''].filter(Boolean).join('\n')) + '"><b>' + no + '호차</b>' + (ji ? '<small class="tt-join" title="' + esc(ji.base ? '기준 호차 · 문자·기사 링크·운송비가 여기로 합쳐져요' : '문자·기사 링크·운송비는 기준 호차와 하나예요') + '">합차' + (ji.base ? '(기준)' : '') + ' · ' + esc(ji.others.map(joinName).join(', ')) + '</small>' : '') + '<small class="tt-time" data-ttm="' + esc(D.key + '|' + no) + '">' + dispTimeHtml(D.key, no) + '</small></td>') +
+          '<td class="tt-no"' + rs + ' title="' + esc([D.tab, code ? '마감 코드 ' + code + ' (⋯ 메뉴에서 복사)' : '', stops.length ? '인수증 ' + nGot + '/' + stops.length : ''].filter(Boolean).join('\n')) + '"><b>' + no + '호차</b>' + (ji ? '<small class="tt-join" title="' + esc(ji.base ? '기준 호차 · 문자·기사 링크·운송비가 여기로 합쳐져요' : '문자·기사 링크·운송비는 기준 호차와 하나예요') + '">합차' + (ji.base ? '(기준)' : '') + ' · ' + esc(ji.others.map(joinName).join(', ')) + '</small>' : '') + (t.src && srcOk() ? '<button type="button" class="tt-src" data-tsrc="' + esc(key) + '" title="' + esc('배차 업체: ' + t.src + ' (눌러서 고치기)') + '">🏢 배차 업체</button>' : '') + '<small class="tt-time" data-ttm="' + esc(D.key + '|' + no) + '">' + dispTimeHtml(D.key, no) + '</small></td>') +
         '</tr>';
     }).join('') + '</tbody>';
   }
@@ -9383,11 +9409,12 @@
     if (C.bind) C.bind(box, { st: st, D: D, tn: tn, redraw: redraw, applyGroups: applyGroups }); // 업체만의 버튼·입력칸
     $$('[data-oedit]', box).forEach(function (b) { b.onclick = function () { var o = D.orders.filter(function (x) { return x.id === b.dataset.oedit; })[0]; if (o) openOrderEdit(D, o); }; });
     $$('[data-note]', box).forEach(function (b) { b.onclick = function () { var o = D.orders.filter(function (x) { return x.id === b.dataset.note; })[0]; if (o) openOrderNote(D, o); }; });
-    $$('[data-st]', box).forEach(function (sel) { sel.onchange = function () { var x = tn(sel.dataset.st), t = truckInfo(x.D, x.no); t.status = sel.value === '배차전' ? '' : sel.value; delete st.open[sel.dataset.st]; dispQueueSave(x.tab); joinCopy(x.D, x.no, ['status']); drawDispDay(); if (sel.value === '조일배차' && dispAdmin()) openFare(x.D, x.no, { real: true }); }; }); // 조일배차는 단가표가 아니라 늘 실제 금액
+    $$('[data-st]', box).forEach(function (sel) { sel.onchange = function () { var x = tn(sel.dataset.st), t = truckInfo(x.D, x.no); t.status = sel.value === '배차전' ? '' : sel.value; delete st.open[sel.dataset.st]; dispQueueSave(x.tab); joinCopy(x.D, x.no, ['status']); drawDispDay(); if (sel.value === '조일배차' && dispAdmin()) openFare(x.D, x.no, { real: true }); else if (sel.value === '조일배차' && srcOk()) openSrc(x.D, x.no); }; }); // 조일배차는 단가표가 아니라 늘 실제 금액
     $$('[data-preview]', box).forEach(function (b) { b.onclick = function () { var x = tn(b.dataset.preview); modal({ eyebrow: x.tab + ' · ' + x.D.date, title: x.no + '호차 문자', body: '<pre class="dp-msg">' + esc(truckMessage(x.D, x.no)) + '</pre>', foot: '<button class="btn" data-close>닫기</button>' }); }; });
     $$('[data-code]', box).forEach(function (b) { b.onclick = function () { copyText(b.dataset.code, '마감 코드를 복사했어요: ' + b.dataset.code); }; });
     $$('[data-recopy]', box).forEach(function (b) { b.onclick = function () { var x = tn(b.dataset.recopy); openReCopy(x.D, x.no); }; });
     $$('[data-fare]', box).forEach(function (b) { b.onclick = function () { var x = tn(b.dataset.fare); openFare(x.D, x.no); }; });
+    $$('[data-tsrc]', box).forEach(function (b) { b.onclick = function () { var x = tn(b.dataset.tsrc); openSrc(x.D, x.no); }; });
     $$('[data-open]', box).forEach(function (b) { b.onclick = function () { var k = b.dataset.open; if (st.open[k]) delete st.open[k]; else st.open[k] = 1; drawDispDay(); }; });
     $$('[data-map]', box).forEach(function (b) { b.onclick = function () { var x = tn(b.dataset.map); openTruckMap(x.D, x.no); }; });
     $$('[data-link]', box).forEach(function (b) { b.onclick = function () { var x = tn(b.dataset.link), g = joinGroup(x.D, x.no), t = g ? g[0].t : x.D.trucks.filter(function (y) { return y.no === x.no; })[0]; window.open(driverUrl(t.token), '_blank'); }; }); // 합차는 기준 호차 링크 하나
@@ -9515,6 +9542,7 @@
         var ton = parseFloat(String(r.t.ton || r.ton || '').replace(/[^0-9.]/g, '')); if (ton) row[C('중량')] = ton;
         row[C('매출후불')] = revs[i] || 0; if (costs) row[C('매입후불')] = costs[i]; row[C('비고')] = r.ret ? '회차' : ws[i];
         row[C('차량전화')] = r.t.phone || ''; row[C('기사명')] = r.t.driver || '';
+        var sv = i === 0 ? srcClean(r.t.src) : ''; if (sv) row[C('기타')] = row[C('기타')] ? row[C('기타')] + ' / ' + sv : sv; // 배차 업체는 매입처럼 그 호차 첫 줄에
         out.push(row);
       });
     });
@@ -9698,6 +9726,8 @@
       // 매입 단가 인상률: 미리보기(저장 안 함)면 그 %로 계산하고 저장된 값(mc0)과 비교
       var upOn = rev && RATE_UP_CUSTS.indexOf(st.cust) !== -1 && !!st.rates, pv = upOn && st.upPrev && st.upPrev.k === mk ? st.upPrev.v : null;
       var mc0 = dispMonthCalc(res, MT, on, price, money, rev), mcR = pv == null ? mc0 : dispMonthCalc(res, MT, on, price, money, rev, pv), orders = mcR.orders, tk = mcR.tk, cars = mcR.cars, unassigned = mcR.unassigned, rows = mcR.rows, sum = mcR.sum, tot = mcR.tot;
+      var srcCol = rev && !isPartner() && res.some(function (r) { return (r.trucks || []).some(function (t) { return 'src' in t; }); }); // 배차 업체 칸 (서버가 예전이면 없음)
+      if (srcCol) dispState().srcOk = 1;
       var kpis = MT.filter(function (t) { return sum[t[0]]; }).map(function (t) { var x = sum[t[0]]; return '<div><small>' + esc(t[0]) + '</small><b>' + (money ? won(x.amt) + '원' : won(x.t) + '대') + '</b><span class="small muted">' + won(x.t) + '대' + (x.ret ? ' (회차 ' + x.ret + ')' : '') + (x.jm ? ' (합차 ' + x.jm + '대 별도)' : '') + ' · ' + won(x.b) + '번들 · ' + won(x.kg) + 'kg' + (money && x.none ? ' · <span style="color:#C0392B">단가 없음 ' + x.none + '대 제외</span>' : '') + '</span></div>'; });
       if (money && kpis.length) kpis.push('<div class="dp-mtot"><small>총 합계</small><b>' + won(tot.amt) + '원</b><span class="small muted">' + won(tot.t) + '대' + (tot.none ? ' · <span style="color:#C0392B">단가 없음 ' + tot.none + '대 제외</span>' : '') + '</span></div>');
       var dash = '';
@@ -9713,11 +9743,11 @@
           '<div><small>손익분기 번들 단가</small><b>' + (be ? won(be) + '원' : '–') + '</b><span class="small muted">(매입 − 직접 고친 매출) ÷ 번들</span></div></div></div>';
       }
       el.innerHTML = rows.length ? dash + '<div class="tr-kpis" style="margin-bottom:14px">' + kpis.join('') + '</div>' + (unassigned ? '<p class="small" style="color:var(--orange);margin:0 0 8px">호차 미배정 오더 ' + unassigned + '줄은 목록에서 빠져 있어요.</p>' : '') +
-        '<div class="table-wrap"><table class="data dp-mtab"><thead><tr><th class="left">날짜</th><th class="left">탭</th><th>호차</th><th class="left">마감코드</th><th>상태</th><th class="left">착지</th><th>번들</th><th>kg</th><th class="left">차량정보</th><th class="left">운전원</th><th>톤수</th>' + (money ? '<th>운송비</th><th>대기료·지원</th><th>합계</th>' : '') + (rev ? '<th>매출</th>' : '') + '</tr></thead><tbody>' +
-        rows.map(function (r) { return '<tr' + (r.ret ? ' class="dp-mret"' : '') + '><td class="left"><button class="dp-edit" data-open="' + r.date + '|' + esc(r.tab) + '" title="이 날짜 배차 열기">' + r.date.slice(5) + ' (' + WD[dDow(r.date)] + ')</button></td><td class="left">' + esc(r.tab) + '</td><td class="num">' + r.no + '</td><td class="left small">' + esc(r.code) + '</td><td>' + esc(r.t.status || '배차전') + '</td><td class="left small wrap">' + esc(r.fcs.join(' > ')) + '</td><td class="num">' + won(r.b) + '</td><td class="num">' + won(r.kg) + '</td><td class="left">' + esc(r.t.car || '') + '</td><td class="left">' + esc(r.t.driver || '') + '</td><td>' + esc(r.ton) + '</td>' +
+        '<div class="table-wrap"><table class="data dp-mtab"><thead><tr><th class="left">날짜</th><th class="left">탭</th><th>호차</th><th class="left">마감코드</th><th>상태</th><th class="left">착지</th><th>번들</th><th>kg</th><th class="left">차량정보</th><th class="left">운전원</th>' + (srcCol ? '<th class="left">배차 업체</th>' : '') + '<th>톤수</th>' + (money ? '<th>운송비</th><th>대기료·지원</th><th>합계</th>' : '') + (rev ? '<th>매출</th>' : '') + '</tr></thead><tbody>' +
+        rows.map(function (r) { return '<tr' + (r.ret ? ' class="dp-mret"' : '') + '><td class="left"><button class="dp-edit" data-open="' + r.date + '|' + esc(r.tab) + '" title="이 날짜 배차 열기">' + r.date.slice(5) + ' (' + WD[dDow(r.date)] + ')</button></td><td class="left">' + esc(r.tab) + '</td><td class="num">' + r.no + '</td><td class="left small">' + esc(r.code) + '</td><td>' + esc(r.t.status || '배차전') + '</td><td class="left small wrap">' + esc(r.fcs.join(' > ')) + '</td><td class="num">' + won(r.b) + '</td><td class="num">' + won(r.kg) + '</td><td class="left">' + esc(r.t.car || '') + '</td><td class="left">' + esc(r.t.driver || '') + '</td>' + (srcCol ? '<td class="left small"><button class="dp-edit" data-msrc="' + esc(r.tab) + '|' + r.date + '|' + r.no + '" title="눌러서 배차 업체(차를 준 업체명·전화) 적기">' + (r.t.src ? esc(r.t.src) : '<span class="muted">–</span>') + '</button></td>' : '') + '<td>' + esc(r.ton) + '</td>' +
           (money ? '<td class="num">' + (rev && !r.jm ? '<button class="dp-edit" data-cost="' + esc(r.tab) + '|' + r.date + '|' + r.no + '" title="눌러서 실제 매입 넣기 (마감 금액)">' : '') + (r.base == null ? '–' : (r.ret && !r.real ? '<span class="small muted">회차</span> ' : '') + won(r.base)) + (rev && !r.jm ? '</button>' : '') + (r.real ? '<div class="small" style="color:var(--orange)">실제</div>' : '') + '</td><td class="num">' + (r.ex ? won(r.ex) : '') + '</td><td class="num"><b>' + (r.amt == null ? '–' : won(r.amt)) + '</b>' + (r.warn ? '<div class="err-text small">' + esc(r.warn) + '</div>' : '') + (r.note ? '<div class="small muted">' + esc(r.note) + '</div>' : '') + '</td>' : '') +
           (rev ? '<td class="num"><button class="dp-edit" data-rev="' + esc(r.tab) + '|' + r.date + '|' + r.no + '" title="눌러서 매출 직접 고치기 (협의 단가·실비 등)">' + (r.revenue == null ? '–' : won(r.revenue)) + '</button>' + (r.rv != null ? '<div class="small" style="color:var(--orange)">직접 고침</div>' : '') + '</td>' : '') + '</tr>'; }).join('') +
-        (money ? '<tr class="dp-msum"><td class="left" colspan="11"><b>합계</b> ' + won(tot.t) + '대</td><td></td><td></td><td class="num"><b>' + won(tot.amt) + '</b></td>' + (rev ? '<td class="num"><b>' + won(tot.rev) + '</b></td>' : '') + '</tr>' : '') +
+        (money ? '<tr class="dp-msum"><td class="left" colspan="' + (srcCol ? 12 : 11) + '"><b>합계</b> ' + won(tot.t) + '대</td><td></td><td></td><td class="num"><b>' + won(tot.amt) + '</b></td>' + (rev ? '<td class="num"><b>' + won(tot.rev) + '</b></td>' : '') + '</tr>' : '') +
         '</tbody></table></div>' + (Object.keys(cars).length ? '<h3 style="margin:16px 0 8px">차량 · 기사별 운행 <span class="muted small">' + esc(st.ym) + '</span></h3><div class="chips">' + Object.keys(cars).sort(function (a, b) { return cars[b] - cars[a]; }).map(function (k) { return '<span class="chip">' + esc(k) + ' <span class="cnt">' + cars[k] + '</span></span>'; }).join('') + '</div>' : '')
         : '<p class="muted" style="margin:0">' + esc(st.ym) + ' 기록이 없어요.</p>';
       $$('[data-open]', el).forEach(function (b) { b.onclick = function () { var p = b.dataset.open.split('|'); st.date = p[0]; st.tab = p[1]; st.view = 'day'; st.tabs = null; renderDispatch(); }; });
@@ -9749,6 +9779,25 @@
       };
       $$('[data-rev]', el).forEach(function (b) { b.onclick = function () { fixAmt('rev', b); }; });
       $$('[data-cost]', el).forEach(function (b) { b.onclick = function () { fixAmt('cost', b); }; });
+      // 배차 업체: 실제 매입처럼 화면 먼저 바꾸고 저장은 뒤에서 (실패하면 되돌림)
+      $$('[data-msrc]', el).forEach(function (b) { b.onclick = function () {
+        var p = b.dataset.msrc.split('|'), r = rows.filter(function (x) { return x.tab === p[0] && x.date === p[1] && x.no === Number(p[2]); })[0]; if (!r) return;
+        var key = st.cust + (MT.filter(function (t) { return t[0] === r.tab; })[0] || ['', ''])[1];
+        modal({ title: '배차 업체', eyebrow: r.tab + ' · ' + r.date + ' · ' + r.no + '호차', body: '<p class="muted small" style="margin:0 0 4px">다른 운송업체가 차를 준 경우 그 업체명·전화. 차도리 엑셀 \'기타\' 칸에 들어가요. 비우면 지워요.</p>' + srcField(r.t.src),
+          foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="dpSrcOk">저장</button>',
+          onMount: function (m, close) {
+            var inp = $('[data-src]', m); inp.focus(); inp.onkeydown = function (e) { if (e.key === 'Enter') $('#dpSrcOk', m).click(); };
+            $('#dpSrcOk', m).onclick = function () {
+              var v = srcClean(inp.value), old = r.t.src || ''; r.t.src = v; srcRemember(v); close(); drawDispMonth(true, true);
+              if (st.dayCache) Object.keys(st.dayCache).forEach(function (k) { if (k.indexOf(st.cust + '|' + r.date) === 0) delete st.dayCache[k]; });
+              st.mSaving = (st.mSaving || 0) + 1;
+              api('dispatch.save', { cust: key, date: r.date, patch: 1, orders: [], drop: [], trucks: [{ token: r.t.token || '', no: r.no, set: { src: v } }] }).then(function (res2) {
+                st.mSaving--;
+                if (!(res2.trucks || []).some(function (t) { return 'src' in t; })) { r.t.src = old; toast('서버를 새 버전으로 배포해야 저장돼요.', 'err'); drawDispMonth(true, true); } else toast('배차 업체를 저장했어요.');
+              }).catch(function (err) { st.mSaving--; r.t.src = old; toast('저장하지 못했어요: ' + err.message, 'err'); if (state.view === 'dispatch' && st.view === 'month') drawDispMonth(true, true); });
+            };
+          } });
+      }; });
       var hi = $('#dpHist'); if (hi) hi.onclick = function () { openHistImport(MT, function () { drawDispMonth(true); }); };
       var ch = $('#dpCha'); if (ch) { ch.disabled = !rows.length; ch.onclick = function () { openChadori(MT, rows, price); }; }
       if (st.ym === curYm) st.mTimer = setTimeout(function again() { if (state.view !== 'dispatch' || st.view !== 'month' || st.ym !== curYm) return; if (st.mSaving > 0) { st.mTimer = setTimeout(again, 5000); return; } if (document.hidden || $('.backdrop') || (document.activeElement && /^dpPrice$|^dpUp$/.test(document.activeElement.id))) { st.mTimer = setTimeout(again, 60000); return; } drawDispMonth(true); }, 60000);
