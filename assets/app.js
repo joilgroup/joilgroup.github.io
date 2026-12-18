@@ -9013,7 +9013,7 @@
       } });
   }
   /** 운임 수정: 회차 비용 · 대기료 · 운송료지원 (분석 권한만) */
-  function dispAdmin() { return !!(state.user && state.user.role === 'admin'); }
+  function dispAdmin() { return !!(state.user && (state.user.role === 'admin' || can('analysis'))); } // 실제 배차금액(조일배차) 입력: 관리자 + 분석 권한 (서버 canCost 와 같게)
   function dispReal(t) { return t && t.cost != null && t.cost !== '' && can('analysis'); }
   function openFare(D, no, opt) {
     opt = opt || {};

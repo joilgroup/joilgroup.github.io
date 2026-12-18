@@ -1,4 +1,4 @@
-// 월별 기록 대시보드 · 번들 단가 · 매출/실제 매입 고치기(화면 먼저) · 날짜별 실제 배차금액 · 조일배차 · 권한
+// 월별 기록 대시보드 · 번들 단가 · 매출/실제 매입 고치기(화면 먼저) · 날짜별 실제 배차금액 · 조일배차(관리자·분석 권한) · 권한
 var T = require('../lib/browser.js'), ok = T.ok, api = T.api;
 var DATE = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), YM = DATE.slice(0, 7), K = '쿠팡부자재/평택';
 T.run(async function () {
@@ -46,7 +46,13 @@ T.run(async function () {
   ok('직원: 서버가 매출·매입을 안 보냄', (await api(p, 'dispatch.day', { cust: K, date: DATE })).trucks.every(function (t) { return !('rev' in t) && !('cost' in t); }));
   await T.relog(p, 'anl1', u2.tempPassword); await T.dispatch(p, DATE, '쿠팡부자재'); await T.tab(p, '부자재-평택'); await p.waitForSelector('[data-fare="부자재-평택|2"]', { state: 'attached', timeout: 10000 });
   await p.evaluate(function () { document.querySelector('[data-fare="부자재-평택|2"]').click(); }); await p.waitForSelector('.modal');
-  ok('분석 직원(관리자 아님): 날짜별 운임 창에 실제 배차금액 칸 없음', !(await p.$('.modal [data-fv="cost"]')));
+  ok('분석 직원(관리자 아님): 날짜별 운임 창에 실제 배차금액 칸 있음', !!(await p.$('.modal [data-fv="cost"]')));
+  await p.click('.modal [data-close]'); await p.waitForTimeout(300);
+  await p.selectOption('select[data-st="부자재-평택|2"]', '조일배차'); await p.waitForSelector('.modal [data-fv="cost"]', { timeout: 8000 });
+  ok('분석 직원: 조일배차 고르면 실제 배차금액 창', /실제 배차금액 \(조일배차\)/.test(await T.text(p, '.modal')));
+  await p.fill('.modal [data-fv="cost"]', '170000'); await p.click('#fareSave'); await p.waitForTimeout(1500);
+  var d2 = (await api(p, 'dispatch.day', { cust: K, date: DATE })).trucks.filter(function (t) { return t.no === 2; })[0];
+  ok('분석 직원: 조일배차 실제 매입 저장됨', d2 && d2.status === '조일배차' && d2.cost === 170000, d2);
   await T.relog(p, 'ptn1', u3.tempPassword); await p.waitForTimeout(600); await T.dispatch(p, DATE, '쿠팡부자재').catch(function () {}); await p.waitForTimeout(1500);
   ok('협력사: 월별 기록 버튼 없음', !(await p.$('#dpView')));
   ok('협력사: 월별 조회 거절', !!(await api(p, 'dispatch.monthAll', { keys: [K], ym: YM })).error);
