@@ -315,6 +315,8 @@
     var dm = {}; wk('dispMap').forEach(function (x) { dm[x.fc] = x.dest; });
     return { rows: rows, rates: rates, map: dm, tons: ['1톤', '2.5톤', '3.5톤', '5톤', '8톤', '11톤', '14톤', '18톤'] };
   }
+  /** 매입 단가 인상률(%) 업체·월별 — 넣은 업체가 있을 때만 up 으로 (서버 dispUps 와 같음) */
+  function demoUps(out, custs) { var up = {}; Object.keys(store.dispUp || {}).forEach(function (c) { if ((!custs || custs.indexOf(c) !== -1) && Object.keys(store.dispUp[c]).length) up[c] = store.dispUp[c]; }); if (Object.keys(up).length) out.up = up; return out; }
   function dKey(car, dr, ph) { var c = String(car || '').replace(/\s/g, ''); return c ? 'c:' + c : 'd:' + String(dr || '').replace(/\s/g, '') + '|' + String(ph || '').replace(/[^0-9]/g, ''); }
   function demoTabs(cust) { return (store.dispTabs || {})[cust] || (cust === '애플' ? [{ name: '애플', suf: '', prefix: '애플' }] : cust === '삼다수' ? [{ name: '삼다수-대우', suf: '', prefix: '삼다수' }, { name: '삼다수-경인항', suf: '/경인항', prefix: '삼다수' }, { name: '삼다수-인천항', suf: '/인천항', prefix: '삼다수' }, { name: '삼다수-진해', suf: '/진해', prefix: '삼다수' }, { name: '삼다수-삼천포', suf: '/삼천포', prefix: '삼다수' }] : null) || [{ name: '부자재-인천', suf: '', prefix: '부자재' }, { name: '부자재-평택', suf: '/평택', prefix: '부자재' }, { name: '부자재-부산', suf: '/부산', prefix: '부자재' }]; }
   /** 권한에 따라 빼고 보내기 (서버 dispScrub_와 같음) */
@@ -405,7 +407,7 @@
       if (['me', 'logout', 'changePassword', 'publicSettings', 'alerts.list', 'dispatch.search', 'dispatch.tabs', 'dispatch.day', 'dispatch.dayAll', 'dispatch.save', 'dispatch.stamp', 'dispatch.geo', 'dispatch.receipt', 'dispatch.rates', 'dispatch.notes', 'dispatch.must', 'dispatch.events', 'dispatch.times', 'loading.list', 'loading.photo', 'drivers.list', 'drivers.save'].indexOf(req.action) === -1) fail('협력사 계정은 배차시트만 쓸 수 있어요.');
       var pcs = me.dispTabs.map(function (k) { return String(k).replace(/\/.*$/, ''); });
       if (req.action === 'loading.list' && !req._nb) { var plr = handle(Object.assign({}, req, { _nb: 1 })); plr.places = plr.places.filter(function (x) { return pcs.indexOf(x.cust) !== -1; }); return plr; }
-      if (req.action === 'dispatch.rates' && !req._nb) { var prr = demoRates(pcs); wk('dests').forEach(function (x) { if (pcs.indexOf(dCust(x.cust)) !== -1 && x.rateTo && x.name && !(x.name in prr.map)) prr.map[x.name] = x.rateTo; }); return prr; } // 하차지명 → 단가표 도착만
+      if (req.action === 'dispatch.rates' && !req._nb) { var prr = demoRates(pcs); wk('dests').forEach(function (x) { if (pcs.indexOf(dCust(x.cust)) !== -1 && x.rateTo && x.name && !(x.name in prr.map)) prr.map[x.name] = x.rateTo; }); return demoUps(prr, pcs); } // 하차지명 → 단가표 도착만
       if ((req.action === 'drivers.list' || req.action === 'drivers.save') && !req._nb) { delete (req.driver || {}).birth; delete (req.driver || {}).black; delete (req.driver || {}).org; var dpr = handle(Object.assign({}, req, { _nb: 1 })); dpr.drivers = dpr.drivers.map(function (v) { var o = Object.assign({}, v); delete o.birth; return o; }); return dpr; } // 생년월일은 협력사에 안 보내요
       [req.cust].concat(req.keys || []).forEach(function (k) { if (k && req.action !== 'dispatch.tabs' && req.action !== 'dispatch.must' && req.action !== 'dispatch.notes' && me.dispTabs.indexOf(k) === -1) fail('볼 수 없는 탭이에요.'); });
       if (req.action === 'dispatch.tabs') { return { tabs: demoTabs(req.cust).filter(function (t) { return !t.hidden && me.dispTabs.indexOf(req.cust + t.suf) !== -1; }) }; }
@@ -764,9 +766,11 @@
         var dids = {}; (req.ids || []).forEach(function (x) { dids[x] = 1; }); store.dispOrd = wk('dispOrd').filter(function (o) { return !dids[o.id]; }); save(); return handle(Object.assign({}, req, { action: 'dispatch.day' }));
       case 'dispatch.rates':
         if (!canCost(me) && me.role !== 'partner') fail('매입 단가는 분석 권한자만 볼 수 있습니다.');
-        return demoRates(null);
+        return demoUps(demoRates(null), null);
       case 'dispatch.price': if (me.perms.indexOf('analysis') === -1) fail('매입 단가는 분석 권한자만 볼 수 있습니다.'); return { prices: (store.dispPrice || {})[req.cust] || {} };
       case 'dispatch.priceSave': if (me.perms.indexOf('analysis') === -1) fail('매입 단가는 분석 권한자만 볼 수 있습니다.'); store.dispPrice = store.dispPrice || {}; var dpp = store.dispPrice[req.cust] = store.dispPrice[req.cust] || {}, dpv = Math.round(Number(String(req.price == null ? '' : req.price).replace(/[^0-9.]/g, ''))) || 0; if (dpv > 0) dpp[req.ym] = dpv; else delete dpp[req.ym]; save(); return { prices: dpp };
+      case 'dispatch.rateUp': if (!canCost(me)) fail('매입 단가는 분석 권한자만 볼 수 있습니다.'); return { ups: (store.dispUp || {})[req.cust] || {} };
+      case 'dispatch.rateUpSave': if (!canCost(me)) fail('매입 단가는 분석 권한자만 볼 수 있습니다.'); if (!/^\d{4}-\d{2}$/.test(String(req.ym || ''))) fail('월을 확인하세요.'); store.dispUp = store.dispUp || {}; var dup2 = store.dispUp[req.cust] = store.dispUp[req.cust] || {}, draw = String(req.pct == null ? '' : req.pct).replace(/[%\s]/g, ''), dv = draw === '' ? null : Math.round(Number(draw) * 10) / 10; if (dv != null && !(dv >= 0 && dv <= 300)) fail('인상률은 0~300% 사이 숫자로 넣어 주세요.'); if (dv == null) delete dup2[req.ym]; else dup2[req.ym] = dv; save(); return { ups: dup2 };
       case 'dispatch.codes': if (me.perms.indexOf('analysis') === -1) fail('매입 단가는 분석 권한자만 볼 수 있습니다.'); return { codes: (store.dispCodes || {})[req.cust] || {} };
       case 'dispatch.codesSave': if (me.perms.indexOf('analysis') === -1) fail('매입 단가는 분석 권한자만 볼 수 있습니다.'); store.dispCodes = store.dispCodes || {}; store.dispCodes[req.cust] = { sale: String((req.codes || {}).sale || ''), buy: (req.codes || {}).buy || {}, jo: String((req.codes || {}).jo || '') }; save(); return { codes: store.dispCodes[req.cust] };
       case 'dispatch.must': return { list: demoNotes(dCust(req.cust)).filter(function (x) { return x.lock; }).map(function (x) { return x.fc; }) };

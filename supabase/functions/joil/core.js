@@ -23,7 +23,7 @@ var PARTNER_ACTIONS = ['me', 'logout', 'changePassword', 'publicSettings', 'disp
 export var ACTIONS = ['login', 'me', 'logout', 'changePassword', 'publicSettings', 'drv.get', 'drv.upload', 'drv.photo', 'drv.events', 'drv.event', 'dispatch.events', 'dispatch.times',
   'admin.listUsers', 'admin.createUser', 'admin.updateUser', 'admin.resetPassword',
   'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.stamp', 'dispatch.tabs', 'dispatch.tabsSave', 'dispatch.import', 'dispatch.save', 'dispatch.deleteOrders', 'dispatch.note', 'dispatch.copyOrders', 'dispatch.moveOrders', 'dispatch.editOrder',
-  'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
+  'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.rateUp', 'dispatch.rateUpSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
   'loading.list', 'loading.save', 'loading.delete', 'loading.photo', 'loading.photoAdd', 'loading.photoCap', 'loading.photoDelete', 'drivers.list', 'drivers.save', 'drivers.delete', 'dest.list', 'dest.save', 'loading.bulk', 'drivers.bulk', 'dispatch.history', 'admin.audit', 'dispatch.search',
   'notice.list', 'notice.save', 'notice.delete', 'inq.list', 'inq.save', 'inq.delete', 'owners.list', 'owners.save', 'owners.delete', 'work.list', 'work.stamp', 'work.op', 'admin.usage', 'admin.routes', 'admin.routeRefetch', 'gen.sync', 'gen.search', 'gen.key', 'search.drvMemo', 'search.drvCall', 'search.drvNote'].concat(portActions());
 /** 진짜 표로 옮긴 영역 (012): 액션 앞부분 → 시트 이름. props 'MOVED_시트'가 있을 때만 이 서버가 맡아요(없으면 gas.js 가 시트 그대로) */
@@ -286,6 +286,17 @@ export function makeServer(sql, opts) {
       await Q(tx, 'insert into disp_prices (cust, prices) values ($1, $2::text::json) on conflict (cust) do update set prices = excluded.prices', [cust, JSON.stringify(p)]); return p;
     });
   }
+  /* 매입 단가 인상률(%): 업체·월별 · disp_prices 의 'up|업체' 줄에 { 'YYYY-MM': % } (0 = 이 달부터 인상 없음 · 지우면 직전 달 값을 이어 씀) */
+  async function dispUps(custs) { var out = {}; (await Q(sql, "select cust, prices from disp_prices where cust like 'up|%'")).forEach(function (r) { var c = r.cust.slice(3), p = parseJson(r.prices, {}) || {}; if ((!custs || custs.indexOf(c) !== -1) && Object.keys(p).length) out[c] = p; }); return out; }
+  async function dispUpSave(req) {
+    var cust = 'up|' + dispCust(req.cust), ym = String(req.ym || ''), raw = String(req.pct == null ? '' : req.pct).replace(/[%\s]/g, ''); if (!/^\d{4}-\d{2}$/.test(ym)) throw err('월을 확인하세요.');
+    var v = raw === '' ? null : Math.round(Number(raw) * 10) / 10; if (v != null && !(v >= 0 && v <= 300)) throw err('인상률은 0~300% 사이 숫자로 넣어 주세요.');
+    return locked('price|' + cust, async function (tx) {
+      var r = (await Q(tx, 'select prices from disp_prices where cust = $1', [cust]))[0], p = (r && parseJson(r.prices, {})) || {};
+      if (v == null) delete p[ym]; else p[ym] = v;
+      await Q(tx, 'insert into disp_prices (cust, prices) values ($1, $2::text::json) on conflict (cust) do update set prices = excluded.prices', [cust, JSON.stringify(p)]); return p;
+    });
+  }
   async function dispCodes(cust) { var r = (await Q(sql, 'select codes from disp_codes where cust = $1', [dispCust(cust)]))[0]; return (r && parseJson(r.codes, {})) || {}; }
   async function dispCodesSave(req) {
     var c = req.codes || {}, t = function (v) { return String(v == null ? '' : v).trim().slice(0, 30); }, buy = {};
@@ -542,7 +553,8 @@ export function makeServer(sql, opts) {
       if (!(x.ton in g.s) || x.start >= g.s[x.ton]) { g.p[x.ton] = x.price; g.s[x.ton] = x.start; }
     });
     rates.forEach(function (g) { delete g.s; });
-    return { rows: rows, rates: rates, map: await dispMap(), tons: DISP_RATE_TONS };
+    var out = { rows: rows, rates: rates, map: await dispMap(), tons: DISP_RATE_TONS }, up = await dispUps(custs); if (Object.keys(up).length) out.up = up; // 인상률은 넣은 업체가 있을 때만 (없으면 예전 응답 그대로)
+    return out;
   }
   async function dispRates(session) { dispNeedCost(session); return dispRatesRead(); }
   async function dispRatesSave(session, req) {
@@ -920,6 +932,8 @@ export function makeServer(sql, opts) {
       case 'dispatch.mapSave': return dispMapSave(session, req);
       case 'dispatch.price': dispNeedCost(session); return { prices: await dispPrices(req.cust) };
       case 'dispatch.priceSave': dispNeedCost(session); return { prices: await dispPriceSave(req) };
+      case 'dispatch.rateUp': dispNeedCost(session); return { ups: (await dispUps([dispCust(req.cust)]))[dispCust(req.cust)] || {} };
+      case 'dispatch.rateUpSave': dispNeedCost(session); return { ups: await dispUpSave(req) };
       case 'dispatch.codes': dispNeedCost(session); return { codes: await dispCodes(req.cust) };
       case 'dispatch.codesSave': dispNeedCost(session); return { codes: await dispCodesSave(req) };
       case 'dispatch.notes': return { list: await dispNotes(req.cust) };

@@ -1,4 +1,4 @@
-// 월별 기록 → 동방 마감·다온 마감 엑셀 (쿠팡부자재 · 분석 권한): 오더별 번들×단가 수식 · 소수점 올림 · 회차 0번들 · 직접 고친 매출 · 다온은 평택·인천 호차만(부산·조일배차 빼고) · 단가표 탭 · 실제 매입 (가짜 데이터)
+// 월별 기록 → 동방 마감·다온 마감 엑셀 (쿠팡부자재 · 분석 권한): 오더별 번들×단가 수식 · 소수점 올림 · 회차 0번들 · 직접 고친 매출 · 다온은 평택·인천 호차만(부산·조일배차 빼고) · 단가표 탭(매입 단가 인상률 반영) · 실제 매입 (가짜 데이터)
 var T = require('../lib/browser.js'), ok = T.ok, api = T.api, path = require('path'), fs = require('fs');
 var XLSXF = path.join(__dirname, '..', 'sb', 'node_modules', 'xlsx', 'dist', 'xlsx.full.min.js'), STYF = path.join(__dirname, '..', 'sb', 'node_modules', 'xlsx-js-style', 'dist', 'xlsx.bundle.js');
 var DATE = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), YM = DATE.slice(0, 7);
@@ -61,5 +61,9 @@ T.run(async function () {
   ok('다온: 회차는 비고에 회차비', h4 && h4[7] === '회차' && h4[11] === 50000, h4);
   var tr = X.utils.sheet_to_json(rt, { header: 1, defval: null });
   ok('다온 단가표: 출발·도착·톤수 가로 · 하차지→도착명', tr[0][4] === '1톤' && tr.some(function (r) { return r[0] === '테스트출발' && r[1] === '가상시' && r[4] === 100000; }) && tr.some(function (r) { return r[12] === '센터1' && r[13] === '가상시'; }), tr.slice(0, 3));
+  // 매입 단가 인상률 10% → 단가표 탭 단가가 인상 반영값 (지급 합계가 화면과 같게) · 실제 매입은 그대로
+  await p.fill('#dpUp', '10'); await p.click('#dpUpSave'); await p.waitForFunction(function () { return /이 달 인상률 10%/.test(document.querySelector('.dp-dash').innerText); }, null, { timeout: 8000 });
+  var da2 = await grab('dpCloseDa'), tr2 = X.utils.sheet_to_json(da2.wb.Sheets['단가표'], { header: 1, defval: null }), wd2 = da2.wb.Sheets[mm + '월 마감'];
+  ok('다온(인상 10%): 단가표 1톤 110,000 · 2.5톤 121,000 · 설명 줄에 표시', tr2.some(function (r) { return r[0] === '테스트출발' && r[4] === 110000 && r[5] === 121000; }) && /\+10% 반영/.test(String((wd2['A2'] || {}).v)), [tr2[1], wd2['A2']]);
   await T.done(o);
 });

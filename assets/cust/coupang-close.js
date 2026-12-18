@@ -1,6 +1,6 @@
 /* 쿠팡부자재 월 마감 파일 (월별 기록 화면 버튼 · 분석 권한)
    - 동방(쿠팡) 마감: 오더 1건 = 1줄 · 금액 = 번들 × 그 달 단가(엑셀 수식) · 오른쪽에 유형·출발센터별 합계 · 회차는 0번들(합계 제외) · '매출 직접 고침' 호차는 그 금액(협의·실비)
-   - 다온 마감: 평택·인천 탭(부산·창원 빼고) 호차 1대 = 1줄 · 지급 = 단가표 탭(지역·차종) + 경유비 + 비고(대기료·운송료지원) 엑셀 수식 · 조일배차·합차 연결 호차 빼고 · '실제 매입'을 넣은 호차는 그 금액
+   - 다온 마감: 평택·인천 탭(부산·창원 빼고) 호차 1대 = 1줄 · 지급 = 단가표 탭(지역·차종 · 그 달 매입 단가 인상률 반영) + 경유비 + 비고(대기료·운송료지원) 엑셀 수식 · 조일배차·합차 연결 호차 빼고 · '실제 매입'을 넣은 호차는 그 금액
    2026-10 마감 때 사람이 만든 양식(26년10월_마감_조일_다온_v2 · 26년_10월_쿠팡부자재_동방마감)과 같은 칸 */
 (window.JOIL_CLOSE = window.JOIL_CLOSE || {})['쿠팡부자재'] = function (H) {
   var TONS = ['1톤', '2.5톤', '3.5톤', '5톤', '8톤', '11톤', '14톤'];
@@ -97,7 +97,7 @@
   /** 다온 마감: 평택·인천 탭 호차 (조일배차·합차 연결 빼고) */
   function daon(x) {
     var C = x.calc, rs = C.rows.filter(function (r) { return !/부산|창원/.test(r.tab) && r.t.status !== '조일배차' && !r.jm; });
-    var rows = [[x.ym.slice(2, 4) + '년 ' + mm(x.ym) + '월 쿠팡 부자재 운송 마감 (조일 → 다온)'], ["지급 = 단가 + 경유비 + 비고(특수비용: 대기·미배차 등) · 단가는 '단가표' 탭에서 지역·차종으로 찾아요 (조일배차 제외)"], [],
+    var rows = [[x.ym.slice(2, 4) + '년 ' + mm(x.ym) + '월 쿠팡 부자재 운송 마감 (조일 → 다온)'], ["지급 = 단가 + 경유비 + 비고(특수비용: 대기·미배차 등) · 단가는 '단가표' 탭에서 지역·차종으로 찾아요 (조일배차 제외)" + (x.up ? ' · 단가표는 매입 단가 +' + x.up + '% 반영' : '')], [],
       ['No', '요일', '일자', '상차지', '경유지', '하차지', '차량정보', '차종', '청구', '지급', '품목', '비고', '지역', '단가', '경유비', '번들', '오더코드']];
     var dests = {}, ex = function (r) { return (Number(r.t.wait) || 0) + (Number(r.t.support) || 0); };
     rs.forEach(function (r, i) {
@@ -114,7 +114,7 @@
     // 단가표: 사이트 매입 단가표(이 업체)를 그 달 말일 기준으로 가로로 · 오른쪽에 하차지 → 단가표 도착명
     var endDay = x.ym + '-' + ('0' + new Date(Number(x.ym.slice(0, 4)), mm(x.ym), 0).getDate()).slice(-2), pick = {};
     H.rateRows().forEach(function (q) { if (q.start && q.start > endDay) return; var k = q.from + '|' + q.to + '|' + q.ton; if (!pick[k] || (q.start || '') >= (pick[k].start || '')) pick[k] = q; });
-    var pairs = {}; Object.keys(pick).forEach(function (k) { var q = pick[k], pk = q.from + '|' + q.to; (pairs[pk] = pairs[pk] || { from: q.from, to: q.to, dist: q.dist, p: {} }).p[q.ton] = q.price; });
+    var pairs = {}; Object.keys(pick).forEach(function (k) { var q = pick[k], pk = q.from + '|' + q.to; (pairs[pk] = pairs[pk] || { from: q.from, to: q.to, dist: q.dist, p: {} }).p[q.ton] = H.rateUpPrice(q.price, x.up || 0); }); // 그 달 매입 단가 인상률을 반영한 단가 (화면 운송비와 같게)
     var rt = [['출발', '도착', '매칭', '거리'].concat(TONS).concat([null, '하차지', '주소(권역)'])], pl = Object.keys(pairs).map(function (k) { return pairs[k]; }), dl = Object.keys(dests).sort();
     for (var i = 0; i < Math.max(pl.length, dl.length); i++) {
       var p = pl[i], r = i + 2, row = p ? [p.from, p.to, { t: 's', v: '', f: 'A' + r + '&B' + r }, p.dist || null].concat(TONS.map(function (t) { return p.p[t] != null ? num(p.p[t]) : null; })) : [null, null, null, null, null, null, null, null, null, null, null];

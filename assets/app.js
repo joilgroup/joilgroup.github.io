@@ -11,7 +11,7 @@
   var CFG = window.JOIL_CONFIG || {};
   var SB_ACTIONS = ['login', 'me', 'logout', 'changePassword', 'publicSettings', 'admin.listUsers', 'admin.createUser', 'admin.updateUser', 'admin.resetPassword',
     'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.stamp', 'dispatch.history', 'admin.audit', 'dispatch.search', 'dispatch.tabs', 'dispatch.tabsSave', 'dispatch.import', 'dispatch.save', 'dispatch.deleteOrders', 'dispatch.note', 'dispatch.copyOrders', 'dispatch.moveOrders', 'dispatch.editOrder',
-    'dispatch.events', 'dispatch.times', 'search.drvMemo', 'search.drvCall', 'search.drvNote', 'admin.routes', 'admin.routeRefetch', 'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
+    'dispatch.events', 'dispatch.times', 'search.drvMemo', 'search.drvCall', 'search.drvNote', 'admin.routes', 'admin.routeRefetch', 'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.rateUp', 'dispatch.rateUpSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
     'loading.list', 'loading.save', 'loading.delete', 'loading.photo', 'loading.photoAdd', 'loading.photoCap', 'loading.photoDelete', 'drivers.list', 'drivers.save', 'drivers.delete', 'dest.list', 'dest.save', 'loading.bulk', 'drivers.bulk'];
   var SB_ROUTE = (function () {
     if (DEMO || !CFG.SB_FN) return '';
@@ -7678,7 +7678,7 @@
   function custOf(name) { custDef(); return CUSTS[name] || {}; }
   /** 업체 파일에 넘기는 공용 도우미 (업체 파일은 이것만 써요 · 필요한 게 있으면 여기에 더해요) */
   function custHelpers() {
-    return { '$': $, '$$': $$, DISP_STATUS: DISP_STATUS, PKG_PER_BUNDLE: PKG_PER_BUNDLE, TRK_FIELDS: TRK_FIELDS, advAddrKey: advAddrKey, advRegion: advRegion, api: api, autoTon: autoTon, busy: busy, can: can, destEntry: destEntry, dispBundles: dispBundles, dispCleanD: dispCleanD, dispCode: dispCode, dispKind: dispKind, dispNum: dispNum, dispOrderB: dispOrderB, dispPkg: dispPkg, dispPrep: dispPrep, loadXlsx: loadXlsx, saveBlob: saveBlob, STOP_FEE: STOP_FEE, dispRegion: dispRegion, dispSaveNow: dispSaveNow, dispSnap: dispSnap, dispState: dispState, dispYmd: dispYmd, drawDispDay: drawDispDay, drawRouteMap: drawRouteMap, drvBlack: drvBlack, esc: esc, findPlace: findPlace, geoKey: geoKey, hav: hav, isPartner: isPartner, kindShade: kindShade, loadDispRates: loadDispRates, mineOf: mineOf, modal: modal, openOrderEdit: openOrderEdit, openOrderNote: openOrderNote, openTruckOrderEdit: openTruckOrderEdit, parseTsv: parseTsv, rateRows: rateRows, routeLen: routeLen, statusSelect: statusSelect, toast: toast, truckCost: truckCost, truckCostCell: truckCostCell, truckInfo: truckInfo, truckNotes: truckNotes, truckOrders: truckOrders, truckStops: truckStops, won: won, ymAdd: ymAdd, cust: custOf };
+    return { '$': $, '$$': $$, DISP_STATUS: DISP_STATUS, PKG_PER_BUNDLE: PKG_PER_BUNDLE, TRK_FIELDS: TRK_FIELDS, advAddrKey: advAddrKey, advRegion: advRegion, api: api, autoTon: autoTon, busy: busy, can: can, destEntry: destEntry, dispBundles: dispBundles, dispCleanD: dispCleanD, dispCode: dispCode, dispKind: dispKind, dispNum: dispNum, dispOrderB: dispOrderB, dispPkg: dispPkg, dispPrep: dispPrep, loadXlsx: loadXlsx, saveBlob: saveBlob, STOP_FEE: STOP_FEE, rateUpPrice: rateUpPrice, dispRegion: dispRegion, dispSaveNow: dispSaveNow, dispSnap: dispSnap, dispState: dispState, dispYmd: dispYmd, drawDispDay: drawDispDay, drawRouteMap: drawRouteMap, drvBlack: drvBlack, esc: esc, findPlace: findPlace, geoKey: geoKey, hav: hav, isPartner: isPartner, kindShade: kindShade, loadDispRates: loadDispRates, mineOf: mineOf, modal: modal, openOrderEdit: openOrderEdit, openOrderNote: openOrderNote, openTruckOrderEdit: openTruckOrderEdit, parseTsv: parseTsv, rateRows: rateRows, routeLen: routeLen, statusSelect: statusSelect, toast: toast, truckCost: truckCost, truckCostCell: truckCostCell, truckInfo: truckInfo, truckNotes: truckNotes, truckOrders: truckOrders, truckStops: truckStops, won: won, ymAdd: ymAdd, cust: custOf };
   }
   /* 출발지 탭: [이름, 저장 키 꼬리, 문자 머리말] · 탭 관리에서 추가·이름 바꾸기·순서·숨기기 (서버에 업체별로 저장) */
   var DISP_TABS = [['부자재-인천', '', '부자재'], ['부자재-평택', '/평택', '부자재'], ['부자재-부산', '/부산', '부자재']];
@@ -8016,6 +8016,15 @@
   }
   /** 단가: 적용시작일이 배차일보다 늦지 않은 것 중 가장 최근 것 (시작일 빈 칸 = 처음부터) */
   function ratePrice(from, to, ton, date) { var best = null; (rateRows().idx[from + '|' + to + '|' + ton] || []).forEach(function (x) { if (x.start && date && x.start > date) return; if (!best || (x.start || '') >= (best.start || '')) best = x; }); return best ? best.price : null; }
+  /* 매입 단가 인상률(%): 업체·월별(빈 달 = 직전 달 값 · 0 = 인상 없음) · 서버가 dispatch.rates 에 up 으로 같이 줘요(예전 서버 = 0)
+     구간 단가에만 곱해요 — 경유비·대기료·운송료지원·회차비·실제 매입·조일배차는 그대로 */
+  var RATE_UP_CUSTS = ['쿠팡부자재'];
+  function rateUpOf(ym, cust) {
+    cust = cust || dispState().cust; var R = dispState().rates, m = RATE_UP_CUSTS.indexOf(cust) !== -1 && R && R.up && R.up[cust]; if (!m) return null;
+    var ks = Object.keys(m).filter(function (k) { return k <= ym && m[k] !== '' && m[k] != null && !isNaN(Number(m[k])); }).sort(); return ks.length ? { v: Number(m[ks[ks.length - 1]]), ym: ks[ks.length - 1] } : null;
+  }
+  /** 인상 반영 단가: 100원 단위 반올림 */
+  function rateUpPrice(p, pct) { return p && pct ? Math.round(p * (1 + pct / 100) / 100) * 100 : p; }
   /** 블랙(출입 금지) 기사: 기사 풀에서 차량번호가 같거나 이름+연락처가 같은 기사 */
   function drvBlack(t) {
     var sp = function (v) { return String(v || '').replace(/\s/g, ''); }, dg = function (v) { return String(v || '').replace(/[^0-9]/g, ''); }, c = sp(t.car), d = sp(t.driver), p = dg(t.phone);
@@ -8073,7 +8082,8 @@
     for (var i = 0; i < cands.length; i++) if (have[cands[i]]) return { name: cands[i], auto: true };
     return { name: '', auto: true, guess: city || sido };
   }
-  function truckCost(D, no) {
+  /** 운송비(매입) · upOv = 미리보기 인상률(없으면 그 달 저장값) */
+  function truckCost(D, no, upOv) {
     var st = dispState(), R = st.rates; if (!R) return null;
     // 합차: 운송비는 기준 호차에 차 1대 요금으로 (묶인 착지 모두) · 연결된 호차는 0
     var ji = joinInfo(D, no), J = ji && ji.base && joinView(D, no);
@@ -8082,16 +8092,17 @@
     if (J) { D = J.D; no = J.no; }
     var stops = truckStops(D, no); if (!stops.length) return null;
     var C = custDef(st), kg = stops.reduce(function (a, s) { return a + s.kg; }, 0), ton = C.ton || autoTon(kg, stops.reduce(function (a, s) { return a + s.b; }, 0), D.date), origin = rateFromName(stops[0].d.from), miss = [], best = null;
+    var tk = (D.trucks || []).filter(function (x) { return x.no === no; })[0], ru = rateUpOf(String(D.date || '').slice(0, 7)), up = tk && tk.status === '조일배차' ? 0 : upOv != null ? upOv : ru ? ru.v : 0; // 조일배차는 단가표가 아니라 실제 금액이라 인상 안 함
     stops.forEach(function (s) {
       var dn = C.destName ? { name: C.destName(s.d, D.tab), auto: false } : destName(s.fc, s.d.addr, origin, s.d.dest); s.dest = dn;
-      var p = dn.name && ratePrice(origin, dn.name, ton, D.date);
-      s.price = p || null;
-      if (!p) { if (miss.indexOf(s.fc) === -1) miss.push(s.fc); } else if (!best || p > best.p) best = { p: p, s: s };
+      var p0 = dn.name && ratePrice(origin, dn.name, ton, D.date), p = rateUpPrice(p0, up);
+      s.price = p || null; s.price0 = p0 || null;
+      if (!p) { if (miss.indexOf(s.fc) === -1) miss.push(s.fc); } else if (!best || p > best.p) best = { p: p, p0: p0, s: s };
     });
     // 경유비는 하차지(주소)가 다른 곳만: 주소가 같으면 센터 이름·띄어쓰기가 달라도 한 곳
     var places = []; stops.forEach(function (s) { var k = advAddrKey(s.d.addr || s.fc); if (places.indexOf(k) === -1) places.push(k); });
     var vias = Math.max(0, places.length - 1);
-    return { ton: ton, origin: origin, stops: stops, miss: miss, max: best, vias: vias, total: best ? best.p + STOP_FEE * vias : null, join: J ? ji : null };
+    return { ton: ton, origin: origin, stops: stops, miss: miss, max: best, vias: vias, total: best ? best.p + STOP_FEE * vias : null, join: J ? ji : null, up: up };
   }
   /* ── 합차: 같은 날짜·같은 업체의 다른 탭 호차를 "같은 차"로 묶어요 (오더는 각자 탭에 그대로 · 마감 코드·동방 합계도 그대로) ──
      연결된 호차의 join = 기준 호차의 기사 링크 코드(token) · 호차 번호는 오더 이동·호차 풀기로 바뀔 수 있어서 */
@@ -9009,7 +9020,7 @@
     var ji = joinInfo(D, no); if (ji && !ji.base) return toast('합차라 운송비는 기준 호차(' + ji.others.filter(function (x) { return x.base; }).map(joinName).join('') + ')에서 고쳐 주세요.', 'err');
     var t = truckInfo(D, no), cost = truckCost(D, no), rows = (t.status === '회차' ? [['retCost', '회차 비용']] : []).concat(DISP_EXTRA), adm = dispAdmin(), real = dispReal(t);
     modal({ eyebrow: D.tab + ' · ' + D.date, title: no + '호차 ' + (opt.real ? '실제 배차금액 (조일배차)' : '운임 수정'),
-      body: '<p class="muted small" style="margin:0 0 10px">' + (t.status === '회차' ? '회차는 단가표 대신 적은 회차 비용으로 계산해요.' : (cost && cost.total != null ? esc(cost.ton) + ' 기준 단가 ' + won(cost.total) + '원' : '단가표에서 단가를 찾지 못했어요.')) + ' 추가 비용은 체크하고 금액을 넣으세요.</p>' +
+      body: '<p class="muted small" style="margin:0 0 10px">' + (t.status === '회차' ? '회차는 단가표 대신 적은 회차 비용으로 계산해요.' : (cost && cost.total != null ? esc(cost.ton) + ' 기준 단가 ' + won(cost.total) + '원' + (cost.up && cost.max && !isPartner() ? ' (구간 단가 ' + won(cost.max.p0) + '원 + 인상 ' + cost.up + '%)' : '') : '단가표에서 단가를 찾지 못했어요.')) + ' 추가 비용은 체크하고 금액을 넣으세요.</p>' +
         rows.map(function (x) { var v = Number(t[x[0]]) || 0, fixed = x[0] === 'retCost'; return '<div class="fare-row"><label>' + (fixed ? '' : '<input type="checkbox" data-fon="' + x[0] + '"' + (v ? ' checked' : '') + '> ') + '<b>' + x[1] + '</b></label><input class="input input-sm num" inputmode="numeric" data-fv="' + x[0] + '" value="' + (v ? won(v) : '') + '" placeholder="0"' + (fixed || v ? '' : ' disabled') + '><span class="muted small">원</span></div>'; }).join('') +
         (adm ? '<div class="fare-row" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px"><label><input type="checkbox" data-fon="cost"' + (real || opt.real ? ' checked' : '') + '> <b>실제 배차금액</b> <span class="small muted">(넣으면 단가표·추가 비용 대신 이 금액만 매입 · 조일배차처럼 정해진 금액)</span></label><input class="input input-sm num" inputmode="numeric" data-fv="cost" value="' + (real ? won(t.cost) : '') + '"' + (real || opt.real ? '' : ' disabled') + ' placeholder="금액"></div>' : '') +
         '<div class="fare-sum" id="fareSum"></div>',
@@ -9607,7 +9618,7 @@
     }).catch(function (err) { var el = $('#pfBody'); if (el) el.innerHTML = '<p class="err-text" style="margin:0">' + esc(err.message) + '</p>'; });
   }
   /** 월별 기록의 호차별 한 줄·합계 계산 (월별 기록·손익 대시보드가 같은 숫자를 쓰게 한 곳에) */
-  function dispMonthCalc(res, MT, on, price, money, rev) {
+  function dispMonthCalc(res, MT, on, price, money, rev, upOv) {
     var orders = [], tk = {}, cars = {};
     res.filter(function (r) { return on(r.tab); }).forEach(function (r) { r.orders.forEach(function (o) { o.tab = r.tab; dispCleanD(o.d); orders.push(o); }); r.trucks.forEach(function (t) { t.status = dispStatusFix(t.status); tk[r.tab + '|' + t.date + '|' + t.no] = t; }); });
     orders.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.tab < b.tab ? -1 : a.tab > b.tab ? 1 : a.seq - b.seq; });
@@ -9623,7 +9634,7 @@
       var jb = t.join && byTok[date + '|' + t.join], jm = !t.join && t.token && mates[date + '|' + t.token], jn = t.jn || [];
       if (!jb && !jm && jn.some(function (x) { return x.base; })) jb = jn.filter(function (x) { return x.base; })[0]; // 협력사: 서버가 준 표시로
       var jos = os; if (jm) jm.forEach(function (x) { jos = jos.concat(allOs[x.tab + '|' + date + '|' + x.no] || []); });
-      var D = { tab: tab, date: date, orders: jos.map(function (o, i) { return Object.assign({}, o, { truck: no, seq: i + 1 }); }), trucks: [t] }, cost = money && !ret && !jb ? truckCost(D, no) : null, stops = truckStops({ tab: tab, date: date, orders: os, trucks: [t] }, no);
+      var D = { tab: tab, date: date, orders: jos.map(function (o, i) { return Object.assign({}, o, { truck: no, seq: i + 1 }); }), trucks: [t] }, cost = money && !ret && !jb ? truckCost(D, no, upOv) : null, stops = truckStops({ tab: tab, date: date, orders: os, trucks: [t] }, no);
       var base = jb ? 0 : ret ? (Number(t.retCost) || 0) : cost ? cost.total : null, ex = jb ? 0 : (Number(t.wait) || 0) + (Number(t.support) || 0);
       var r = { tab: tab, date: date, no: no, t: t, os: os, ret: ret, code: dispCode({ tab: tab }, date, os[0].d.from, no), fcs: stops.map(function (s) { return s.fc; }), b: ret ? 0 : dispBundles(os), kg: ret ? 0 : os.reduce(function (a, o) { return a + dispNum(o.d.kg); }, 0), ton: ret ? '회차' : jb ? '합차' : cost ? cost.ton : (t.ton || ''), base: base, ex: ex, miss: cost ? cost.miss : [] };
       r.cx = cost; r.jm = !!jb; r.note = jb ? '합차 · ' + joinName(jb) + '에 포함' : jm ? '합차(기준) · ' + jm.map(joinName).join(', ') + ' 착지 포함' : '';
@@ -9636,6 +9647,38 @@
     var sum = {}, tot = { t: 0, amt: 0, none: 0, rev: 0, fix: 0, b: 0, fb: 0 };
     rows.forEach(function (r) { var x = sum[r.tab] || (sum[r.tab] = { t: 0, ret: 0, b: 0, kg: 0, amt: 0, none: 0, jm: 0, rev: 0 }); x.b += r.b; x.kg += r.kg; x.rev += r.revenue || 0; tot.rev += r.revenue || 0; tot.b += r.b; if (r.rv != null) { tot.fix += r.rv; tot.fb += r.b; } if (r.jm) { x.jm++; return; } x.t++; if (r.ret) x.ret++; if (r.amt == null) { x.none++; tot.none++; } else { x.amt += r.amt; tot.amt += r.amt; } tot.t++; }); // 합차로 다른 탭 차에 탄 호차는 대수·금액에서 빼요
     return { orders: orders, tk: tk, cars: cars, unassigned: unassigned, rows: rows, sum: sum, tot: tot };
+  }
+  /* ── 월별 기록 · 매입 단가 인상률(%) 칸 (분석 권한 · 쿠팡부자재) ── */
+  function dispYmName(ym, base) { return (ym.slice(0, 4) !== String(base || '').slice(0, 4) ? ym.slice(0, 4) + '년 ' : '') + Number(ym.slice(5)) + '월'; }
+  /** 실제 매입을 넣은 호차(조일배차·회차·합차 연결·단가 빠진 호차 제외)만: 실제 매입에서 경유비·대기료·지원을 뺀 것 ÷ 단가표 구간 단가 */
+  function dispUpAvg(rows) {
+    var g = { n: 0, a: 0, b: 0 };
+    rows.forEach(function (r) { var cx = r.cx; if (!r.real || r.jm || r.ret || r.t.status === '조일배차' || !cx || !cx.max || !cx.max.p0 || cx.miss.length) return; g.n++; g.a += Number(r.t.cost) - STOP_FEE * (cx.vias || 0) - (Number(r.t.wait) || 0) - (Number(r.t.support) || 0); g.b += cx.max.p0; });
+    return { n: g.n, pct: g.b > 0 ? Math.round((g.a / g.b - 1) * 1000) / 10 : null };
+  }
+  function dispUpHtml(st, mk, mc0, mcR, pv) {
+    var cur = rateUpOf(st.ym), own = ((st.rates.up || {})[st.cust] || {})[st.ym], ag = dispUpAvg(mc0.rows), sg = function (v) { return (v > 0 ? '+' : '') + v; }, d = mcR.tot.amt - mc0.tot.amt;
+    return '<div class="actions dp-up" style="margin-bottom:6px"><span class="spacer"></span><span class="small muted">매입 단가 인상</span><input class="input input-sm" id="dpUp" inputmode="decimal" style="width:70px;text-align:right" value="' + esc(pv != null ? pv : own != null ? own : '') + '" placeholder="' + esc(cur ? cur.v : 0) + '"><span class="small">%</span><button class="btn btn-sm" id="dpUpPrev">미리보기</button><button class="btn btn-sm btn-primary" id="dpUpSave">이 달부터 적용</button></div>' +
+      '<p class="small muted dp-up-cur" style="margin:0 0 6px;text-align:right">' + (cur && cur.v ? '이 달 인상률 <b>' + cur.v + '%</b> (' + esc(dispYmName(cur.ym, st.ym)) + '부터) · 단가표 구간 단가에만' : '이 달 매입 단가 인상 없음') + '</p>' +
+      '<p class="small dp-up-avg" style="margin:0 0 6px;text-align:right">' + (ag.pct != null ? '실제 매입을 넣은 ' + ag.n + '대 기준 단가표보다 평균 <b>' + sg(ag.pct) + '%</b> (구간 단가만 비교) <button class="btn btn-sm" id="dpUpAvg" data-v="' + Math.max(0, ag.pct) + '">칸에 넣기</button>' : '<span class="muted">이 달 실제 매입을 넣은 호차가 없어 평균 인상률을 낼 수 없어요.</span>') + '</p>' +
+      (pv != null ? '<p class="small dp-up-prev" style="margin:0 0 8px;text-align:right;color:var(--orange)">미리보기 ' + pv + '% (저장 안 됨) · 지금 저장된 값 대비 매입 ' + (d >= 0 ? '+' : '') + won(d) + '원 <button class="btn btn-sm" id="dpUpOff">미리보기 끄기</button></p>' : '');
+  }
+  function dispUpBind(st, mk) {
+    var inp = $('#dpUp'); if (!inp) return;
+    var read = function () { var raw = inp.value.replace(/[%\s,]/g, ''), v = raw === '' ? null : Math.round(Number(raw) * 10) / 10; if (v != null && !(v >= 0 && v <= 300)) { toast('인상률은 0~300% 사이 숫자로 넣어 주세요.', 'err'); return false; } return { raw: raw, v: v }; };
+    var prev = function () { var x = read(); if (!x) return; if (x.v == null) return toast('미리 볼 인상률(%)을 넣으세요.', 'err'); st.upPrev = { k: mk, v: x.v }; drawDispMonth(true, true); };
+    $('#dpUpPrev').onclick = prev;
+    inp.onkeydown = function (e) { if (e.key === 'Enter') prev(); };
+    var off = $('#dpUpOff'); if (off) off.onclick = function () { st.upPrev = null; drawDispMonth(true, true); };
+    var av = $('#dpUpAvg'); if (av) av.onclick = function () { inp.value = av.dataset.v; prev(); };
+    $('#dpUpSave').onclick = function () {
+      var x = read(), btn = this, ym = st.ym, cust = st.cust; if (!x) return; busy(btn, true, '…');
+      api('dispatch.rateUpSave', { cust: cust, ym: ym, pct: x.v == null ? '' : x.v }).then(function (r) {
+        st.rates.up = st.rates.up || {}; st.rates.up[cust] = r.ups || {}; st.upPrev = null;
+        toast(x.v == null ? ym + ' 인상률을 지웠어요 (지난 달 값을 이어 써요)' : x.v ? ym + '부터 매입 단가 +' + x.v + '% 적용' : ym + '부터 매입 단가 인상 없음(0%)');
+        if (state.view === 'dispatch' && st.view === 'month') drawDispMonth(true, true);
+      }).catch(function (err) { busy(btn, false); toast(/알 수 없는|unknown/i.test(err.message) ? '서버를 새 버전으로 배포해야 저장돼요.' : err.message, 'err'); });
+    };
   }
   function drawDispMonth(quiet, useCache) {
     var st = dispState(), box = $('#dpBody'), money = can('analysis') || isPartner(), rev = can('analysis'), curYm = todayYmd().slice(0, 7);
@@ -9652,7 +9695,9 @@
       var on = function (tab) { return st.mTabs.indexOf(tab) !== -1; }, price = rev && PR ? dispPriceOf(PR, st.ym) : null;
       $('#dpMTabs').innerHTML = MT.map(function (t) { return '<button type="button" class="chip' + (on(t[0]) ? ' on' : '') + '" data-mt="' + esc(t[0]) + '">' + esc(t[0]) + '</button>'; }).join('');
       $$('[data-mt]').forEach(function (b) { b.onclick = function () { var n = b.dataset.mt, i = st.mTabs.indexOf(n); if (i === -1) st.mTabs.push(n); else if (st.mTabs.length > 1) st.mTabs.splice(i, 1); else { toast('탭을 하나 이상 골라야 해요.', 'err'); return; } drawDispMonth(); }; });
-      var mcR = dispMonthCalc(res, MT, on, price, money, rev), orders = mcR.orders, tk = mcR.tk, cars = mcR.cars, unassigned = mcR.unassigned, rows = mcR.rows, sum = mcR.sum, tot = mcR.tot;
+      // 매입 단가 인상률: 미리보기(저장 안 함)면 그 %로 계산하고 저장된 값(mc0)과 비교
+      var upOn = rev && RATE_UP_CUSTS.indexOf(st.cust) !== -1 && !!st.rates, pv = upOn && st.upPrev && st.upPrev.k === mk ? st.upPrev.v : null;
+      var mc0 = dispMonthCalc(res, MT, on, price, money, rev), mcR = pv == null ? mc0 : dispMonthCalc(res, MT, on, price, money, rev, pv), orders = mcR.orders, tk = mcR.tk, cars = mcR.cars, unassigned = mcR.unassigned, rows = mcR.rows, sum = mcR.sum, tot = mcR.tot;
       var kpis = MT.filter(function (t) { return sum[t[0]]; }).map(function (t) { var x = sum[t[0]]; return '<div><small>' + esc(t[0]) + '</small><b>' + (money ? won(x.amt) + '원' : won(x.t) + '대') + '</b><span class="small muted">' + won(x.t) + '대' + (x.ret ? ' (회차 ' + x.ret + ')' : '') + (x.jm ? ' (합차 ' + x.jm + '대 별도)' : '') + ' · ' + won(x.b) + '번들 · ' + won(x.kg) + 'kg' + (money && x.none ? ' · <span style="color:#C0392B">단가 없음 ' + x.none + '대 제외</span>' : '') + '</span></div>'; });
       if (money && kpis.length) kpis.push('<div class="dp-mtot"><small>총 합계</small><b>' + won(tot.amt) + '원</b><span class="small muted">' + won(tot.t) + '대' + (tot.none ? ' · <span style="color:#C0392B">단가 없음 ' + tot.none + '대 제외</span>' : '') + '</span></div>');
       var dash = '';
@@ -9660,8 +9705,9 @@
         var pf = tot.rev - tot.amt, be = tot.b - tot.fb > 0 ? Math.ceil((tot.amt - tot.fix) / (tot.b - tot.fb) / 10) * 10 : 0, red = function (v) { return v < 0 ? ' style="color:#C0392B"' : ''; };
         dash = '<div class="dp-dash" style="margin-bottom:14px"><div class="actions" style="margin-bottom:8px"><b>' + esc(st.ym) + ' 매출·매입</b>' + (st.ym === curYm ? '<span class="small muted">(이번 달 · 1분마다 새로 고침)</span>' : '') + '<span class="spacer"></span><span class="small muted">번들 단가</span><input class="input input-sm" id="dpPrice" inputmode="numeric" style="width:110px;text-align:right" value="' + (PR && PR[st.ym] ? won(PR[st.ym]) : '') + '" placeholder="' + (price ? won(price.v) : '단가 입력') + '"><span class="small">원</span><button class="btn btn-sm" id="dpPriceSave"' + (PR ? '' : ' disabled title="서버 업데이트 필요"') + '>저장</button></div>' +
           (PR == null ? '<p class="small err-text" style="margin:0 0 8px">서버(Code.js)가 예전 버전이라 번들 단가를 불러오지 못했어요. 새 버전으로 배포해 주세요.</p>' : !price ? '<p class="small err-text" style="margin:0 0 8px">이 달 번들 단가를 넣고 저장하면 매출이 계산돼요.</p>' : price.ym !== st.ym ? '<p class="small muted" style="margin:0 0 8px">' + esc(price.ym) + ' 단가 ' + won(price.v) + '원을 이어 쓰는 중이에요. 이 달 단가가 다르면 넣고 저장하세요.</p>' : '') +
+          (upOn ? dispUpHtml(st, mk, mc0, mcR, pv) : '') +
           '<div class="tr-kpis"><div><small>매출</small><b>' + won(tot.rev) + '원</b><span class="small muted">' + won(tot.b) + '번들' + (price ? ' × ' + won(price.v) + '원' : '') + (tot.fix ? ' · 직접 고친 매출 ' + won(tot.fix) + '원 포함' : '') + '</span></div>' +
-          '<div><small>매입</small><b>' + won(tot.amt) + '원</b><span class="small muted">' + won(tot.t) + '대' + (tot.none ? ' · <span style="color:#C0392B">단가 없음 ' + tot.none + '대 빠짐</span>' : '') + '</span></div>' +
+          '<div><small>매입' + (pv != null ? ' <span style="color:var(--orange)">미리보기</span>' : '') + '</small><b>' + won(tot.amt) + '원</b><span class="small muted">' + won(tot.t) + '대' + (pv != null ? ' · 인상 ' + pv + '%' : '') + (tot.none ? ' · <span style="color:#C0392B">단가 없음 ' + tot.none + '대 빠짐</span>' : '') + '</span></div>' +
           '<div><small>이익</small><b' + red(pf) + '>' + won(pf) + '원</b><span class="small muted">매출 − 매입</span></div>' +
           '<div><small>이익률</small><b' + red(pf) + '>' + (tot.rev ? (pf / tot.rev * 100).toFixed(1) + '%' : '–') + '</b><span class="small muted">이익 ÷ 매출</span></div>' +
           '<div><small>손익분기 번들 단가</small><b>' + (be ? won(be) + '원' : '–') + '</b><span class="small muted">(매입 − 직접 고친 매출) ÷ 번들</span></div></div></div>';
@@ -9675,6 +9721,7 @@
         '</tbody></table></div>' + (Object.keys(cars).length ? '<h3 style="margin:16px 0 8px">차량 · 기사별 운행 <span class="muted small">' + esc(st.ym) + '</span></h3><div class="chips">' + Object.keys(cars).sort(function (a, b) { return cars[b] - cars[a]; }).map(function (k) { return '<span class="chip">' + esc(k) + ' <span class="cnt">' + cars[k] + '</span></span>'; }).join('') + '</div>' : '')
         : '<p class="muted" style="margin:0">' + esc(st.ym) + ' 기록이 없어요.</p>';
       $$('[data-open]', el).forEach(function (b) { b.onclick = function () { var p = b.dataset.open.split('|'); st.date = p[0]; st.tab = p[1]; st.view = 'day'; st.tabs = null; renderDispatch(); }; });
+      if (upOn) dispUpBind(st, mk);
       var ps = $('#dpPriceSave'); if (ps) ps.onclick = function () {
         var v = dispNum($('#dpPrice').value), btn = this; busy(btn, true, '…');
         api('dispatch.priceSave', { cust: st.cust, ym: st.ym, price: v }).then(function () { toast(v ? st.ym + ' 번들 단가 ' + won(v) + '원 저장' : st.ym + ' 단가를 지웠어요 (지난 달 단가를 이어 써요)'); drawDispMonth(true); })
@@ -9704,13 +9751,13 @@
       $$('[data-cost]', el).forEach(function (b) { b.onclick = function () { fixAmt('cost', b); }; });
       var hi = $('#dpHist'); if (hi) hi.onclick = function () { openHistImport(MT, function () { drawDispMonth(true); }); };
       var ch = $('#dpCha'); if (ch) { ch.disabled = !rows.length; ch.onclick = function () { openChadori(MT, rows, price); }; }
-      if (st.ym === curYm) st.mTimer = setTimeout(function again() { if (state.view !== 'dispatch' || st.view !== 'month' || st.ym !== curYm) return; if (st.mSaving > 0) { st.mTimer = setTimeout(again, 5000); return; } if (document.hidden || $('.backdrop') || (document.activeElement && document.activeElement.id === 'dpPrice')) { st.mTimer = setTimeout(again, 60000); return; } drawDispMonth(true); }, 60000);
+      if (st.ym === curYm) st.mTimer = setTimeout(function again() { if (state.view !== 'dispatch' || st.view !== 'month' || st.ym !== curYm) return; if (st.mSaving > 0) { st.mTimer = setTimeout(again, 5000); return; } if (document.hidden || $('.backdrop') || (document.activeElement && /^dpPrice$|^dpUp$/.test(document.activeElement.id))) { st.mTimer = setTimeout(again, 60000); return; } drawDispMonth(true); }, 60000);
       // 업체별 월 마감 파일 (assets/cust/*-close.js · 분석 권한) — 고른 탭과 상관없이 그 달 전체로
       var CL = rev && window.JOIL_CLOSE && window.JOIL_CLOSE[st.cust], ex = $('#dpMExp');
       if (ex && CL) {
         var defs = CL(custHelpers());
         ex.innerHTML = defs.map(function (d) { return '<button class="btn btn-sm" id="' + d.id + '" title="' + esc(d.title) + '"' + (rows.length ? '' : ' disabled') + '>' + esc(d.label) + '</button>'; }).join('');
-        defs.forEach(function (d) { $('#' + d.id).onclick = function () { var b = this; if (!price) return toast('이 달 번들 단가를 먼저 넣어 주세요.', 'err'); busy(b, true, '…'); Promise.resolve().then(function () { return d.run({ ym: st.ym, price: price, calc: dispMonthCalc(res, MT, function () { return true; }, price, money, rev) }); }).then(function (r) { busy(b, false); toast(d.label + ' 파일을 만들었어요 (' + r.n + '줄).'); }).catch(function (err) { busy(b, false); toast(err.message, 'err'); }); }; });
+        defs.forEach(function (d) { $('#' + d.id).onclick = function () { var b = this; if (!price) return toast('이 달 번들 단가를 먼저 넣어 주세요.', 'err'); busy(b, true, '…'); Promise.resolve().then(function () { var ru = rateUpOf(st.ym); return d.run({ ym: st.ym, price: price, up: ru ? ru.v : 0, calc: dispMonthCalc(res, MT, function () { return true; }, price, money, rev) }); }).then(function (r) { busy(b, false); toast(d.label + ' 파일을 만들었어요 (' + r.n + '줄).'); }).catch(function (err) { busy(b, false); toast(err.message, 'err'); }); }; });
       }
       var x = $('#dpMX'); x.disabled = !rows.length;
       x.onclick = function () {
