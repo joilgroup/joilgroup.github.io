@@ -35,9 +35,9 @@ T.run(async function () {
   ok('토·일 머리 빨간색 · 범례', (await p.$$('#srDrv th.sr-we')).length === 2 && /가장 많이/.test(await T.text(p, '.sr-legend')));
 
   // 줄 누르면 색칠
-  await p.click('#srDrv tbody tr:first-child td:first-child');
+  await p.click('#srDrv tbody tr:first-child td:nth-child(2)');
   ok('기사 줄 누르면 아래 결과 6줄 색칠 · 제목 표시', (await p.$$('.sr-tbl tr.sr-hit')).length === 6 && (await p.$$('#srDrv tr.sr-hit')).length === 1 && /가짜기사갑 내역 색칠 중/.test(await T.text(p, '#srOut')));
-  await p.click('#srDrv tbody tr:first-child td:first-child');
+  await p.click('#srDrv tbody tr:first-child td:nth-child(2)');
   ok('다시 누르면 해제', (await p.$$('.sr-tbl tr.sr-hit')).length === 0 && !/색칠 중/.test(await T.text(p, '#srOut')));
 
   // 전화완료

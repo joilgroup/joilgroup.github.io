@@ -123,6 +123,12 @@
 - 배차검색(`renderSearch`·`drawSearch` → `srPaint`, 권한 `search`) 결과 위 '이 구간을 간 기사 · 요일별'(`srDrivers`·`srDrvCard`): 기사 키 `srDrvKey` = 전화 숫자 → 차량번호(띄어쓰기 뺌) → 기사명. 요일 칸 음영(표 최댓값 기준)·특징(`srWdTip`)·줄 누르면 아래 결과 색칠(`st.pick`).
 - 📞 전화완료(오늘 한국 날짜만 보임 · 다시 누르면 취소, 기록은 `joil.drv_calls`에 남음)·기사 비고(`joil.drv_memo`, 계속 남음 · 빈 값 = 지우기) — 서버 core.js `search.drvMemo`·`search.drvCall`·`search.drvNote`(배차검색 권한 · 협력사 막힘), demo.js 같은 동작. 서버가 예전이라 실패하면 요일 카드는 그대로, 전화·비고 칸만 숨김. 실데이터라 저장소에 안 넣어요.
 
+## 오더 보내기 (026 · 배차검색 · 2026-12-21)
+- 24시 앱 의존을 줄이려고: 배차검색 '이 구간을 간 기사' 표에서 체크(휴대폰 있는 기사만 · `st.sel`) → [✉ 오더 보내기](`openOfferMake`: 상차지·하차지·톤·금액(공급가)·제품·상차/하차 일시·메모 + 번호 추가) → 서버 `offer.make` 가 **기사마다 링크**(`joil.offer_links.token`) → `openOfferSend`(KT용 엑셀 '이름·휴대폰·문자 내용' · 기사별 폰 문자 앱 · 복사). **문자 자동 발송(KT 스마트메시지 API)은 아직 없음** — 사용자가 KT에 API 가능 여부·고정 IP 확인 중.
+- 기사 화면 `ofr.html`(복사본 `driver-site/ofr.html`, 서버 주소만 다름 · 회사명 없음) — 액션 `ofr.get·accept·decline·step(dep/arr/done/tax, undo)·upload`(로그인 없이 링크 코드 `t`). 수락 = `offers` 를 `open → taken` 으로 바꾸는 **한 문장**(동시에 눌러도 한 명) · 늦은 기사·다른 기사 = "이미 다른 기사님이 배차되었습니다"(금액 안 보냄) · 상차 일시(`close_at`) 지나면 마감 · 직원 취소. 수락한 기사만 운행(출발·도착·인수증·완료)과 **사업자 정보 탭**(props `OFFER_BIZ`, 관리자가 '보낸 오더 → 🏢 사업자 정보'에서 입력 · 항목마다 복사 · 이 오더 공급가액·세액·합계 · 홈택스 바로가기 · [계산서 발행했어요]). 홈택스 자동 발행은 **안 함**(사용자 결정: 기사 인증서 등록이 불편).
+- 직원: 배차검색 상단 [📨 보낸 오더](`openOfferList`, 최근 14일 + 받는 중·운행 중 · 30초마다) — 수락 기사·단계·인수증 보기(`offer.receipt`)·기사 추가(`offer.add`)·수락 되돌리기(`offer.revert` → 그 링크 '취소됨', 오더 다시 받는 중)·오더 취소. 권한 = **배차검색**(`search`) · 협력사 막힘. 알림 🔔 kind `ofr`(수락·운행 완료·계산서 때 · 금액 없음 · RPC `joil_alerts` 가 배차검색 권한·관리자에게만) → 누르면 `offer.ack` + 그 오더.
+- 서버 core.js `ofr*`(Code.js 에는 없음 · 예전 서버면 화면에서 오류 안내만) · demo.js 같은 동작 · 테스트 `server/sb-offer`·`ui/offer`.
+
 ## 배차 이력 찾기 (010)
 - 배차시트 `openDispFind` → 서버 `dispatch.search`(금액 없음 · 협력사는 배정 탭만 · 색인 식은 core.js `TRK_FIND`와 010이 같아야 함). 기존 '배차검색'(분석 데이터·금액)과 다른 기능.
 

@@ -373,6 +373,95 @@
       push(o ? 'edit' : 'add', t, c); });
     before.forEach(function (o) { if (o.token && !after.some(function (t) { return t.token === o.token; })) push('del', o, { car: [o.car || '', null] }); });
   }
+  /* 오더 보내기 (데모 · 서버 core.js ofr* 와 같은 응답, 026): 기사별 링크 · 선착순 수락 · 운행 단계·인수증 · 알림 · 사업자 정보 */
+  var OFR_BIZ_K = ['name', 'no', 'ceo', 'addr', 'type', 'item', 'email', 'memo'];
+  function ofrSync() { var f = load(); if (f) { store.offers = f.offers || []; store.offerLinks = f.offerLinks || []; store.ofrAlerts = f.ofrAlerts || []; store.offerBiz = f.offerBiz || null; } } // 기사 화면(다른 창)에서 누른 것도 보이게
+  function ofrW(v, label) { v = String(v == null ? '' : v).trim().replace('T', ' ').slice(0, 16); if (!v) return ''; if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v)) fail(label + ' 형식을 확인해 주세요. (예: 2026-12-22 09:00)'); return v; }
+  function ofrDat(d) {
+    d = d || {}; var o = {}, lim = { from: 80, to: 80, ton: 20, item: 60, memo: 1000 };
+    Object.keys(lim).forEach(function (k) { o[k] = String(d[k] == null ? '' : d[k]).replace(/\r/g, '').trim().slice(0, lim[k]); if (k !== 'memo') o[k] = o[k].replace(/\s+/g, ' '); });
+    var p = Math.round(Number(String(d.price == null ? '' : d.price).replace(/[,\s원]/g, '')) || 0); if (p < 0 || p > 100000000) fail('금액을 확인해 주세요.'); o.price = p;
+    o.loadAt = ofrW(d.loadAt, '상차 일시'); o.dropAt = ofrW(d.dropAt, '하차 일시');
+    if (!o.from || !o.to) fail('상차지와 하차지를 넣어 주세요.');
+    return o;
+  }
+  function ofrTo(list) {
+    var seen = {}, out = [];
+    (list || []).forEach(function (x) { x = x || {}; var ph = String(x.phone || '').replace(/\D/g, ''); if (!/^01\d{8,9}$/.test(ph) || seen[ph]) return; seen[ph] = 1; out.push({ name: String(x.name || '').trim().slice(0, 40), car: String(x.car || '').trim().slice(0, 40), phone: ph }); });
+    if (!out.length) fail('보낼 기사(휴대폰 번호)를 골라 주세요.'); if (out.length > 300) fail('한 번에 300명까지 보낼 수 있어요.');
+    return out;
+  }
+  function ofrTok() { var s = ''; while (s.length < 30) s += Math.random().toString(16).slice(2); return s.slice(0, 30); }
+  function ofrLinkOut(l) { var o = {}; ['token', 'name', 'car', 'phone', 'sent', 'seen', 'decline', 'accept', 'revoked', 'dep', 'arr', 'done', 'tax'].forEach(function (k) { o[k] = l[k] || ''; }); o.receipts = (l.receipts || []).map(function (r) { return { id: r.id, at: r.at }; }); return o; }
+  function ofrClosed(o) { return o.status === 'open' && o.data.loadAt && o.data.loadAt <= today(); }
+  function ofrOut(o) { return { id: o.id, status: ofrClosed(o) ? 'closed' : o.status, data: o.data, by: o.by, at: o.at, takenAt: o.takenAt || '', taken: o.taken || '', cancelAt: o.cancelAt || '', cancelBy: o.cancelBy || '', links: wk('offerLinks').filter(function (l) { return l.oid === o.id; }).map(ofrLinkOut) }; }
+  function ofrOf(id) { var o = wk('offers').filter(function (x) { return x.id === String(id || ''); })[0]; if (!o) fail('오더를 찾을 수 없어요.'); return o; }
+  function ofrBizGet() { var b = store.offerBiz || {}, o = {}; OFR_BIZ_K.forEach(function (k) { o[k] = String(b[k] || ''); }); return o; }
+  function ofrAlertPut(o, l, what) {
+    var a = wk('ofrAlerts').filter(function (x) { return x.ref === 'ofr|' + o.id; })[0], who = [l.name, l.car].filter(Boolean).join(' ') || l.phone;
+    if (!a) { a = { ref: 'ofr|' + o.id }; wk('ofrAlerts').push(a); }
+    a.msg = who + ' 기사 ' + what + ' · ' + o.data.from + ' → ' + o.data.to + (o.data.loadAt ? ' (' + o.data.loadAt.slice(5) + ' 상차)' : ''); a.id = o.id; a.at = today().slice(5); a.resolved = false;
+  }
+  function ofrAlertOff(id) { wk('ofrAlerts').forEach(function (a) { if (a.ref === 'ofr|' + id) a.resolved = true; }); }
+  function ofrView(l, extra) {
+    var o = ofrOf(l.oid), d = o.data, mine = o.taken === l.token;
+    var st = l.revoked ? 'revoked' : o.status === 'cancel' ? 'cancel' : mine ? 'mine' : o.status === 'taken' ? 'taken' : ofrClosed(o) ? 'closed' : 'open';
+    var out = { state: st, offer: { from: d.from, to: d.to, ton: d.ton || '', item: d.item || '', loadAt: d.loadAt || '', dropAt: d.dropAt || '' }, declined: !!l.decline };
+    if (st === 'open' || st === 'mine') { var v = Math.round((d.price || 0) / 10); out.offer.price = d.price || 0; out.offer.vat = v; out.offer.total = (d.price || 0) + v; out.offer.memo = d.memo || ''; }
+    if (st === 'mine') { out.me = { name: l.name, car: l.car }; out.steps = { dep: l.dep || '', arr: l.arr || '', done: l.done || '', tax: l.tax || '' }; out.receipts = (l.receipts || []).map(function (r) { return { at: r.at }; }); out.biz = ofrBizGet(); out.acceptAt = l.accept || ''; }
+    return Object.assign(out, extra || {});
+  }
+  function demoOfrDriver(req) {
+    ofrSync();
+    var l = wk('offerLinks').filter(function (x) { return x.token === String(req.t || ''); })[0]; if (!l) fail('링크를 찾을 수 없어요. 받은 문자의 링크를 다시 눌러 주세요.');
+    var o = ofrOf(l.oid), a = req.action;
+    if (a === 'ofr.get') { if (!l.seen) { l.seen = today(); save(); } return ofrView(l); }
+    if (a === 'ofr.accept') {
+      if (l.revoked) fail('담당자가 이 배차를 취소했어요.');
+      if (o.taken === l.token) return ofrView(l);
+      if (o.status !== 'open' || ofrClosed(o)) return ofrView(l, { lost: true });
+      o.status = 'taken'; o.taken = l.token; o.takenAt = today(); l.accept = today(); l.decline = ''; ofrAlertPut(o, l, '수락'); save(); return ofrView(l);
+    }
+    if (a === 'ofr.decline') { if (o.taken !== l.token && !l.revoked) { l.decline = today(); save(); } return ofrView(l); }
+    if (o.taken !== l.token || l.revoked || o.status === 'cancel') fail('수락한 오더가 아니에요.');
+    if (a === 'ofr.step') {
+      if (['dep', 'arr', 'done', 'tax'].indexOf(req.kind) === -1) fail('잘못된 요청이에요.');
+      if (req.undo) l[req.kind] = ''; else if (!l[req.kind]) { l[req.kind] = today(); if (req.kind === 'done' || req.kind === 'tax') ofrAlertPut(o, l, req.kind === 'done' ? '운행 완료' : '계산서 발행했어요'); }
+      save(); return ofrView(l);
+    }
+    if (a === 'ofr.upload') {
+      l.receipts = l.receipts || []; if (l.receipts.length >= 10) fail('인수증은 10장까지 올릴 수 있어요.'); if (!req.data) fail('사진이 비어 있어요.');
+      var rid = calId('R'); rcptData[rid] = req.data; l.receipts.push({ id: rid, at: today() }); save(); return ofrView(l);
+    }
+    fail('알 수 없는 요청입니다: ' + a);
+  }
+  function demoOfrStaff(me, req) {
+    needPerm(me, 'search'); ofrSync();
+    var a = req.action, one = function (o) { return { offer: ofrOut(o) }; };
+    if (a === 'offer.make') {
+      var d = ofrDat(req.data), to = ofrTo(req.to); if (d.loadAt && d.loadAt < today()) fail('상차 일시가 이미 지났어요.');
+      var o = { id: calId('O'), status: 'open', data: d, by: me.name, at: today() }; wk('offers').unshift(o);
+      to.forEach(function (x) { wk('offerLinks').push(Object.assign({ token: ofrTok(), oid: o.id, sent: today(), receipts: [] }, x)); }); save(); return one(o);
+    }
+    if (a === 'offer.list') return { list: wk('offers').map(ofrOut) };
+    if (a === 'offer.biz') return { biz: ofrBizGet() };
+    if (a === 'offer.bizSave') { if (me.role !== 'admin') fail('관리자만 사용할 수 있습니다.'); var b = req.biz || {}, nb = {}; OFR_BIZ_K.forEach(function (k) { nb[k] = String(b[k] == null ? '' : b[k]).trim().slice(0, k === 'memo' ? 500 : 120); }); store.offerBiz = nb; save(); return { biz: nb }; }
+    if (a === 'offer.ack') { ofrAlertOff(String(req.id || '')); save(); return {}; }
+    var of = ofrOf(req.id);
+    if (a === 'offer.get') return one(of);
+    if (a === 'offer.add') {
+      if (of.status === 'cancel') fail('취소한 오더예요.');
+      var have = wk('offerLinks').filter(function (l) { return l.oid === of.id; }).map(function (l) { return l.phone; }), add = ofrTo(req.to).filter(function (x) { return have.indexOf(x.phone) === -1; });
+      add.forEach(function (x) { wk('offerLinks').push(Object.assign({ token: ofrTok(), oid: of.id, sent: today(), receipts: [] }, x)); }); save(); var r = one(of); r.added = add.length; return r;
+    }
+    if (a === 'offer.cancel') { if (of.status !== 'cancel') { of.status = 'cancel'; of.cancelAt = today(); of.cancelBy = me.name; ofrAlertOff(of.id); save(); } return one(of); }
+    if (a === 'offer.revert') {
+      if (of.status !== 'taken') fail('수락된 오더가 아니에요.');
+      wk('offerLinks').forEach(function (l) { if (l.token === of.taken) l.revoked = today(); }); of.status = 'open'; of.taken = ''; of.takenAt = ''; ofrAlertOff(of.id); save(); return one(of);
+    }
+    if (a === 'offer.receipt') { var lk = wk('offerLinks').filter(function (l) { return l.oid === of.id && l.token === String(req.tk || ''); })[0], rr = lk && (lk.receipts || []).filter(function (r) { return r.id === String(req.rid || ''); })[0]; if (!rr || !rcptData[rr.id]) fail('데모 모드에서는 새로고침하면 사진이 사라져요.'); return { data: rcptData[rr.id], mime: 'image/jpeg' }; }
+    fail('알 수 없는 요청입니다: ' + a);
+  }
   function handle(req) {
     if (/^dispatch\./.test(req.action || '')) { var fr = load(); if (fr) store = fr; } // 다른 창(다른 계정)에서 바꾼 것도 보이게
     if (/^dispatch\.(save|import|deleteOrders|copyOrders|moveOrders|editOrder|note)$/.test(req.action) && req.cust) { // 바뀐 시각 (15초 확인용)
@@ -387,6 +476,7 @@
       return { token: token, user: { id: u.id, name: u.name, role: u.role, mustChange: u.mustChange, perms: permsOf(u), dispTabs: u.dispTabs || [] }, settings: pubSettings() };
     }
     if (req.action === 'drv.get' || req.action === 'drv.upload') return demoDrv(req);
+    if (/^ofr\./.test(req.action || '')) return demoOfrDriver(req);
     if (req.action === 'drv.events' || req.action === 'drv.event') { // 출발·도착 버튼 (서버 019 drv_events · 같은 동작)
       var etr = wk('dispTrk').filter(function (t) { return t.token && t.token === req.t; })[0]; if (!etr) fail('링크를 찾을 수 없어요. 배차 담당자에게 문의하세요.');
       if (req.action === 'drv.event') {
@@ -429,6 +519,7 @@
         .map(function (x) { var o = { date: x[0], cust: x[1], src: x[2], dst: x[3], kg: x[4], car: x[6], driver: x[7], phone: x[8], note: x[9], msg: x[10] }; if (gm) o.amount = x[5]; return o; });
       return { rows: gr, more: false, money: gm, last: gd + ' 23:00', lastDate: gd };
     }
+    if (/^offer\./.test(req.action)) return demoOfrStaff(me, req);
     if (/^search\.drv/.test(req.action)) { // 배차검색 기사 메모(024 · core.js sdMemo 등과 같은 응답): 오늘 전화완료·기사 비고
       needPerm(me, 'search');
       var sdf = load(); if (sdf) { store.drvMemo = sdf.drvMemo || {}; store.drvCalls = sdf.drvCalls || []; } // 다른 창에서 누른 것도 보이게
@@ -719,6 +810,7 @@
           var late = anow > dl.at, msg = t.no + '호차 ' + (dl.load ? (late ? '상차 마감 지남 (' + afm(dl.at) + ')' : '상차 마감 ' + afm(dl.at) + ' 임박') : (late ? '출발 마감 지남 (' + afm(dl.at) + ' · ' : afm(dl.at) + ' 전 출발해야 함 (') + dl.fc + ' ' + afm(dl.end) + '까지 하차)');
           al.push({ kind: 'urg', cust: t.cust, date: ad, n: 1, nos: String(t.no), msg: msg, lvl: late ? 'late' : 'soon', at: '' });
         });
+        if (me.role === 'admin' || me.perms.indexOf('search') !== -1) { ofrSync(); wk('ofrAlerts').forEach(function (x) { if (!x.resolved) al.push({ kind: 'ofr', cust: '', date: ad, n: 1, nos: x.id, msg: x.msg, lvl: '', at: x.at }); }); }
         return { list: al };
       case 'dispatch.times': // 호차 칸 걸리는 시간 (서버 urgent.js times 와 같은 모양) · 데모 이동시간 = 구간마다 1시간 × 1.2 · 앞 하차 30분 · 처음 가는 조합은 fetch(버튼) 때만 '조회'
         if (me.role === 'partner') { (req.keys || []).forEach(function (k) { if ((me.dispTabs || []).indexOf(k) === -1) fail('볼 수 없는 탭이에요.'); }); req.fetch = 0; }

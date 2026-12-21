@@ -11,7 +11,7 @@
   var CFG = window.JOIL_CONFIG || {};
   var SB_ACTIONS = ['login', 'me', 'logout', 'changePassword', 'publicSettings', 'admin.listUsers', 'admin.createUser', 'admin.updateUser', 'admin.resetPassword',
     'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.stamp', 'dispatch.history', 'admin.audit', 'dispatch.search', 'dispatch.tabs', 'dispatch.tabsSave', 'dispatch.import', 'dispatch.save', 'dispatch.deleteOrders', 'dispatch.note', 'dispatch.copyOrders', 'dispatch.moveOrders', 'dispatch.editOrder',
-    'dispatch.events', 'dispatch.times', 'search.drvMemo', 'search.drvCall', 'search.drvNote', 'admin.routes', 'admin.routeRefetch', 'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.rateUp', 'dispatch.rateUpSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
+    'dispatch.events', 'dispatch.times', 'search.drvMemo', 'search.drvCall', 'search.drvNote', 'offer.make', 'offer.add', 'offer.list', 'offer.get', 'offer.cancel', 'offer.revert', 'offer.ack', 'offer.biz', 'offer.bizSave', 'offer.receipt', 'admin.routes', 'admin.routeRefetch', 'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.rateUp', 'dispatch.rateUpSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
     'loading.list', 'loading.save', 'loading.delete', 'loading.photo', 'loading.photoAdd', 'loading.photoCap', 'loading.photoDelete', 'drivers.list', 'drivers.save', 'drivers.delete', 'dest.list', 'dest.save', 'loading.bulk', 'drivers.bulk'];
   var SB_ROUTE = (function () {
     if (DEMO || !CFG.SB_FN) return '';
@@ -131,7 +131,7 @@
   function retryable(msg) { var e = new Error(msg); e.retry = true; return e; }
 
   /* 서버가 늦을 때: 5초 넘게 기다리면 화면 아래에 '기다리는 중' 안내 · 끝내 응답이 없으면 '다시 시도' (뒤에서 도는 확인 요청은 조용히) */
-  var NET_QUIET = /^(dispatch\.stamp|search\.drvMemo|track\.list|info\.|stock\.|dieselPrice|diesel\.recent|publicSettings)$/, netSlow = 0, netFail = false, netFails = {};
+  var NET_QUIET = /^(dispatch\.stamp|search\.drvMemo|offer\.list|track\.list|info\.|stock\.|dieselPrice|diesel\.recent|publicSettings)$/, netSlow = 0, netFail = false, netFails = {};
   function netBar() {
     var el = document.getElementById('netBar');
     if (!netSlow && !netFail) { if (el) el.remove(); return; }
@@ -443,17 +443,19 @@
     ALR.t = setInterval(function () { alertsLoad(true); }, 180000);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') alertsLoad(); });
   }
-  var ALR_KIND = { urg: '긴급', un: '미배정', nocar: '차량정보', rcpt: '인수증' };
+  var ALR_KIND = { urg: '긴급', un: '미배정', nocar: '차량정보', rcpt: '인수증', ofr: '오더' };
   function alertsOpen(btn) {
     var old = $('.alr-pop'); if (old) { old.remove(); return; }
     var r = btn.getBoundingClientRect(), pop = document.createElement('div'); pop.className = 'nav-pop alr-pop';
     var tabName = function (key) { var co = key.replace(/\/.*$/, ''), st = dispState(), t = (st.tabList && st.tabList._cust === co ? st.tabList : []).filter(function (x) { return co + x.suf === key; })[0]; return t ? t.name : key; };
     pop.innerHTML = '<div class="alr-head"><b>할 일 알림</b><span class="small muted">5분마다 자동 확인</span></div>' + (ALR.list.length ? ALR.list.map(function (a, i) {
-      return '<button type="button" data-ai="' + i + '"' + (a.lvl === 'late' ? ' class="alr-late"' : '') + '><span class="alr-k k-' + esc(a.kind) + (a.lvl ? ' l-' + esc(a.lvl) : '') + '">' + esc(a.kind === 'urg' && a.lvl === 'late' ? '지남' : ALR_KIND[a.kind] || a.kind) + '</span> <b>' + esc(a.date.slice(5)) + ' ' + esc(tabName(a.cust)) + '</b><br><span class="small">' + esc(a.msg) + '</span></button>'; }).join('') : '<p class="muted small" style="margin:8px 12px">지금은 알림이 없어요.</p>') +
+      return '<button type="button" data-ai="' + i + '"' + (a.lvl === 'late' ? ' class="alr-late"' : '') + '><span class="alr-k k-' + esc(a.kind) + (a.lvl ? ' l-' + esc(a.lvl) : '') + '">' + esc(a.kind === 'urg' && a.lvl === 'late' ? '지남' : ALR_KIND[a.kind] || a.kind) + '</span> <b>' + esc(a.kind === 'ofr' ? '오더 보내기 · ' + a.at : a.date.slice(5) + ' ' + tabName(a.cust)) + '</b><br><span class="small">' + esc(a.msg) + '</span></button>'; }).join('') : '<p class="muted small" style="margin:8px 12px">지금은 알림이 없어요.</p>') +
       (state.user.role === 'admin' ? '<div class="alr-foot"><span class="small muted">출발 마감 = 하차 끝 − 이동시간(카카오 × 1.2, 하차 30분)</span> <a href="#" id="alrRt">이동시간 표</a></div>' : '');
     pop.style.top = (r.bottom + 4) + 'px'; pop.style.left = Math.max(8, Math.min(r.left - 220, window.innerWidth - 330)) + 'px';
     document.body.appendChild(pop);
-    $$('[data-ai]', pop).forEach(function (b) { b.onclick = function () { var a = ALR.list[Number(b.dataset.ai)]; pop.remove(); dispGoKey(a.cust, a.date); }; });
+    $$('[data-ai]', pop).forEach(function (b) { b.onclick = function () { var a = ALR.list[Number(b.dataset.ai)]; pop.remove();
+      if (a.kind !== 'ofr') return dispGoKey(a.cust, a.date);
+      ALR.list = ALR.list.filter(function (x) { return x !== a; }); alertsDraw(); api('offer.ack', { id: a.nos }).catch(function () {}); openOfferList(a.nos); }; });
     var rt = $('#alrRt', pop); if (rt) rt.onclick = function (e) { e.preventDefault(); pop.parentNode.removeChild(pop); openRouteTimes(); };
   }
   /** 관리자: 긴급 알림에 쓰는 이동시간 표 (상차지↔하차지 조합마다 한 번 조회해 저장) · 다시 조회 */
@@ -7206,13 +7208,14 @@
     var st = srState(); if (!drv.length) return '';
     var lim = st.drvLimit || 30, show = drv.slice(0, lim), on = mo.ok !== false, mx = 0;
     drv.forEach(function (g) { g.wd.forEach(function (v) { if (v > mx) mx = v; }); });
+    var sel = ofrSel(), sn = Object.keys(sel).length;
     return '<div class="card sr-drv" id="srDrv" style="margin-bottom:16px"><div class="row-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px"><h3 style="margin:0">이 구간을 간 기사 · 요일별 <span class="muted small">' + won(drv.length) + '명 · 많이 간 순</span></h3>' +
-      '<span class="hint" style="margin:0">줄을 누르면 아래 검색 결과에서 그 기사 줄을 색칠해요</span></div>' +
-      '<div class="bulk-table"><table class="data bulk sr-dt"><thead><tr><th class="left">기사</th><th>횟수</th>' + SR_WD.map(function (w, i) { return '<th class="sr-wd' + (i > 4 ? ' sr-we' : '') + '">' + w + '</th>'; }).join('') + '<th class="left">요일 특징</th>' +
+      '<span class="hint" style="margin:0">줄을 누르면 아래 검색 결과에서 그 기사 줄을 색칠해요 · 체크한 기사에게 오더 링크를 보내요</span><button type="button" class="btn btn-sm btn-primary" id="srOfr">✉ 오더 보내기' + (sn ? ' (' + sn + '명)' : '') + '</button></div>' +
+      '<div class="bulk-table"><table class="data bulk sr-dt"><thead><tr><th class="sr-ck"><input type="checkbox" id="srCkAll" title="보이는 기사 모두"></th><th class="left">기사</th><th>횟수</th>' + SR_WD.map(function (w, i) { return '<th class="sr-wd' + (i > 4 ? ' sr-we' : '') + '">' + w + '</th>'; }).join('') + '<th class="left">요일 특징</th>' +
       (on ? '<th class="left">오늘 전화</th><th class="left">비고</th>' : '') + '</tr></thead><tbody>' +
       show.map(function (g) {
         var c = on && mo.calls[g.key], nt = on && mo.notes[g.key], wait = on && !mo.got[g.key];
-        return '<tr class="click' + (st.pick === g.key ? ' sr-hit' : '') + '" data-dk="' + esc(g.key) + '"><td class="left"><b>' + esc(g.name || '(이름 없음)') + '</b>' + (g.car ? ' <small class="muted">' + esc(g.car) + '</small>' : '') + '</td><td class="num"><b>' + g.n + '</b></td>' +
+        return '<tr class="click' + (st.pick === g.key ? ' sr-hit' : '') + '" data-dk="' + esc(g.key) + '"><td class="sr-ck">' + (ofrMobile(g.phone) ? '<input type="checkbox" data-ck="' + esc(g.key) + '"' + (sel[g.key] ? ' checked' : '') + '>' : '<span class="muted small" title="휴대폰 번호가 없어요">–</span>') + '</td><td class="left"><b>' + esc(g.name || '(이름 없음)') + '</b>' + (g.car ? ' <small class="muted">' + esc(g.car) + '</small>' : '') + '</td><td class="num"><b>' + g.n + '</b></td>' +
           g.wd.map(function (v) { return srWdCell(v, mx); }).join('') + '<td class="left small">' + esc(srWdTip(g)) + '</td>' +
           (on ? '<td class="left nowrap">' + (wait ? '<span class="muted small">…</span>' : c ? '<button type="button" class="sr-call done" data-call="' + esc(g.key) + '" title="다시 누르면 취소">📞 전화완료 ' + esc(c.at) + ' · ' + esc(c.by) + '</button>' : '<button type="button" class="btn btn-sm sr-call" data-call="' + esc(g.key) + '">📞 전화완료</button>') + '</td>' +
             '<td class="left sr-note' + (nt && srNoteNeg(nt.note) ? ' neg' : '') + '" data-note="' + esc(g.key) + '"' + (nt ? ' title="' + esc(nt.by + ' · ' + nt.at) + '"' : '') + '>' + (wait ? '' : nt ? esc(nt.note) : '<span class="muted small">+ 비고</span>') + '</td>' : '') + '</tr>';
@@ -7239,8 +7242,12 @@
     var st = srState(), mo = srMemo(), card = $('#srDrv', box); if (!card) return;
     var byKey = {}; drv.forEach(function (g) { byKey[g.key] = g; });
     var more = $('#srDrvMore', card); if (more) more.onclick = function () { st.drvLimit = (st.drvLimit || 30) + 50; srPaint(); };
+    var sel = ofrSel(), pickOne = function (k, on) { var g = byKey[k]; if (on && g && ofrMobile(g.phone)) sel[k] = { name: g.name, car: g.car, phone: ofrMobile(g.phone) }; else delete sel[k]; };
+    $$('[data-ck]', card).forEach(function (c) { c.onchange = function () { pickOne(c.dataset.ck, c.checked); srPaint(); }; });
+    var all = $('#srCkAll', card), cks = $$('[data-ck]', card); if (all) { all.checked = cks.length > 0 && cks.every(function (c) { return c.checked; }); all.onchange = function () { cks.forEach(function (c) { pickOne(c.dataset.ck, all.checked); }); srPaint(); }; }
+    $('#srOfr', card).onclick = function () { openOfferMake(Object.keys(sel).map(function (k) { return sel[k]; })); };
     $$('tr[data-dk]', card).forEach(function (tr) {
-      tr.onclick = function (e) { if (e.target.closest('button, input, .sr-note')) return; st.pick = st.pick === tr.dataset.dk ? '' : tr.dataset.dk; srPaint(); };
+      tr.onclick = function (e) { if (e.target.closest('button, input, .sr-note, .sr-ck')) return; st.pick = st.pick === tr.dataset.dk ? '' : tr.dataset.dk; srPaint(); };
     });
     $$('[data-call]', card).forEach(function (b) {
       b.onclick = function () {
@@ -7274,10 +7281,158 @@
       };
     });
   }
+  /* ───────── 오더 보내기 (026): 배차검색에서 고른 기사들에게 기사별 링크 → 선착순 수락(한 명) · 운행·인수증 · 사업자 정보 ─────────
+     문자는 KT 연동 전이라 'KT용 엑셀'·폰 문자 앱·복사로 보내요. 기사 화면 = ofr.html (기사 사이트 주소). */
+  var OFR_ST = { open: ['받는 중', 'open'], taken: ['수락됨', 'ok'], closed: ['마감', 'gray'], cancel: ['취소', 'gray'] };
+  var OFR_STEPS = [['dep', '출발'], ['arr', '도착'], ['done', '완료'], ['tax', '계산서']];
+  function ofrMobile(p) { var d = String(p || '').replace(/\D/g, ''); return /^01\d{8,9}$/.test(d) ? d : ''; }
+  function ofrPhoneTxt(d) { d = String(d || ''); return d.length === 11 ? d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7) : d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : d; }
+  /** 기사 링크: 기사 사이트(회사명 없는 주소)의 ofr.html · 데모는 이 사이트의 ofr.html */
+  function ofrUrl(tok) { var base = !DEMO && CFG.DRIVER_URL ? CFG.DRIVER_URL : location.href.split('#')[0].split('?')[0]; return base.replace(/#.*$/, '').replace(/[^/]*$/, '') + 'ofr.html#' + tok; }
+  function ofrWhenTxt(v) { if (!v) return ''; var d = v.slice(0, 10); return d.slice(5).replace('-', '/') + '(' + WD[dDow(d)] + ') ' + v.slice(11, 16); }
+  function ofrMoneyTxt(p) { p = Number(p) || 0; return !p ? '금액 협의' : p % 10000 === 0 ? won(p / 10000) + '만원' : won(p) + '원'; }
+  function ofrSum(d) { return [d.from + ' → ' + d.to, d.ton, ofrMoneyTxt(d.price), d.item].filter(Boolean).join(' · '); }
+  function ofrSms(o, l) {
+    var d = o.data || {};
+    return '[배차 오더]' + (d.loadAt ? ' ' + ofrWhenTxt(d.loadAt) + ' 상차' : '') + '\n' + d.from + ' → ' + d.to + '\n' + [d.ton, ofrMoneyTxt(d.price) + (d.price ? '(부가세 별도)' : ''), d.item].filter(Boolean).join(' · ') + '\n수락·거절: ' + ofrUrl(l.token);
+  }
+  function ofrSmsHref(ph, body) { return 'sms:' + ph + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?') + 'body=' + encodeURIComponent(body); }
+  /** 배차검색 기사 표에서 고른 기사 (기사 키 → { name, car, phone }) */
+  function ofrSel() { var st = srState(); return st.sel || (st.sel = {}); }
+  function openOfferMake(list) {
+    var st = srState(), dr = state.ofrDraft || {}, to = (list || []).slice();
+    var wt = String(st.f.weight || '').trim(), pre = { from: dr.from || st.f.from || '', to: dr.to || st.f.to || '', ton: dr.ton || (/^\d+(\.\d+)?$/.test(wt) ? wt + '톤' : wt), price: dr.price || '', item: dr.item || '', loadAt: dr.loadAt || '', dropAt: dr.dropAt || '', memo: dr.memo || '' };
+    var f = function (k, label, ph, type) { return '<label class="ofr-f"><span>' + label + '</span><input class="input" data-of="' + k + '" type="' + (type || 'text') + '" value="' + esc(pre[k]) + '" placeholder="' + esc(ph || '') + '"></label>'; };
+    modal({ title: '오더 보내기', eyebrow: '배차검색', wide: true, cls: 'ofr-modal',
+      body: '<div class="ofr-grid">' + f('from', '상차지 *', '예) 평택') + f('to', '하차지 *', '예) 대구') + f('ton', '톤수', '예) 5톤') + f('price', '금액 (공급가 · 부가세 별도)', '예) 250000') + f('item', '제품', '예) 부자재') +
+        f('loadAt', '상차 일시', '', 'datetime-local') + f('dropAt', '하차 일시', '', 'datetime-local') + '</div>' +
+        '<label class="ofr-f"><span>메모 (기사가 [자세히]에서 봐요)</span><textarea class="input" data-of="memo" rows="2" placeholder="예) 지게차 상차 · 하차지 연락처는 수락 후 안내">' + esc(pre.memo) + '</textarea></label>' +
+        '<p class="hint" style="margin:4px 0 10px">상차 일시가 지나면 링크가 자동으로 마감돼요. 먼저 수락한 기사 한 명만 배차되고, 나머지 기사에게는 "이미 다른 기사님이 배차되었습니다"가 떠요.</p>' +
+        '<h3 style="margin:8px 0 6px">받는 기사 <span class="muted small" id="ofN"></span></h3><div class="ofr-to" id="ofTo"></div>' +
+        '<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><input class="input input-sm" id="ofAddP" placeholder="휴대폰 번호 추가" style="max-width:170px"><input class="input input-sm" id="ofAddN" placeholder="이름 (선택)" style="max-width:120px"><button type="button" class="btn btn-sm" id="ofAdd">+ 추가</button></div>' +
+        '<div class="ofr-prev"><div class="muted small">문자 미리보기 (링크는 기사마다 달라요)</div><pre id="ofPrev"></pre></div>',
+      foot: '<button class="btn btn-ghost" data-close>닫기</button><button class="btn btn-primary" id="ofGo">링크 만들기</button>',
+      onMount: function (m, close) {
+        var val = function () { var d = {}; $$('[data-of]', m).forEach(function (i) { d[i.dataset.of] = i.value.trim(); }); return d; };
+        var draw = function () {
+          $('#ofTo', m).innerHTML = to.length ? to.map(function (x, i) { return '<span class="ofr-chip">' + esc(x.name || '(이름 없음)') + (x.car ? ' <small>' + esc(x.car) + '</small>' : '') + ' <small class="muted">' + esc(ofrPhoneTxt(x.phone)) + '</small><button type="button" data-rm="' + i + '" title="빼기">×</button></span>'; }).join('') : '<span class="muted small">배차검색 기사 표에서 체크하거나 번호를 추가하세요.</span>';
+          $('#ofN', m).textContent = to.length + '명'; $('#ofGo', m).textContent = '링크 만들기 (' + to.length + '명)';
+          $$('[data-rm]', m).forEach(function (b) { b.onclick = function () { to.splice(Number(b.dataset.rm), 1); draw(); }; });
+          var d = val(); d.price = Number(String(d.price).replace(/[^\d]/g, '')) || 0; d.loadAt = String(d.loadAt || '').replace('T', ' ');
+          $('#ofPrev', m).textContent = ofrSms({ data: d }, { token: '(기사별 링크)' }).replace(/ofr\.html#\(기사별 링크\)$/, 'ofr.html#…');
+        };
+        $$('[data-of]', m).forEach(function (i) { i.oninput = function () { state.ofrDraft = val(); draw(); }; });
+        var add = function () { var p = ofrMobile($('#ofAddP', m).value); if (!p) return toast('휴대폰 번호(010…)를 넣어 주세요.', 'err'); if (to.some(function (x) { return x.phone === p; })) return toast('이미 있는 번호예요.', 'err'); to.push({ name: $('#ofAddN', m).value.trim(), car: '', phone: p }); $('#ofAddP', m).value = ''; $('#ofAddN', m).value = ''; draw(); };
+        $('#ofAdd', m).onclick = add; $('#ofAddP', m).onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } };
+        $('#ofGo', m).onclick = function () {
+          var d = val(), b = this; if (!d.from || !d.to) return toast('상차지와 하차지를 넣어 주세요.', 'err'); if (!to.length) return toast('받는 기사를 골라 주세요.', 'err');
+          busy(b, true, '만드는 중…');
+          api('offer.make', { data: d, to: to }).then(function (r) { state.ofrDraft = null; srState().sel = {}; close(); if (state.view === 'search') srPaint(); openOfferSend(r.offer); toast('링크를 만들었어요. 기사들에게 보내 주세요.'); })
+            .catch(function (err) { busy(b, false); toast(err.message, 'err'); });
+        };
+        draw();
+      } });
+  }
+  /** 만든 링크 보내기: KT용 엑셀(이름·휴대폰·문자 내용) · 기사별 폰 문자 앱 · 복사 */
+  function openOfferSend(o, only) {
+    var ls = (o.links || []).filter(function (l) { return !l.revoked && (!only || only.indexOf(l.token) !== -1); });
+    modal({ title: '오더 링크 보내기', eyebrow: '오더 보내기', wide: true, cls: 'ofr-modal',
+      body: '<p style="margin:0 0 6px"><b>' + esc(ofrSum(o.data)) + '</b>' + (o.data.loadAt ? ' <span class="muted">· ' + esc(ofrWhenTxt(o.data.loadAt)) + ' 상차</span>' : '') + '</p>' +
+        '<p class="hint" style="margin:0 0 10px">기사마다 링크가 달라서 누가 수락했는지 자동으로 알 수 있어요. KT 문자 연동 전이라 <b>KT용 엑셀</b>을 KT 스마트메시지에 올리거나, 기사별 <b>문자 앱</b>으로 보내 주세요.</p>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn btn-sm btn-primary" id="osX">📥 KT용 엑셀 (' + ls.length + '명)</button><button class="btn btn-sm" id="osT">표로 복사 (이름·휴대폰·문자)</button></div>' +
+        '<div class="table-wrap"><table class="data"><thead><tr><th class="left">기사</th><th class="left">휴대폰</th><th class="left">보내기</th></tr></thead><tbody>' + ls.map(function (l, i) {
+          return '<tr><td class="left"><b>' + esc(l.name || '(이름 없음)') + '</b>' + (l.car ? ' <small class="muted">' + esc(l.car) + '</small>' : '') + '</td><td class="left nowrap">' + esc(ofrPhoneTxt(l.phone)) + '</td><td class="left nowrap"><a class="btn btn-sm" href="' + esc(ofrSmsHref(l.phone, ofrSms(o, l))) + '">📱 문자 앱</a> <button class="btn btn-sm" data-oc="' + i + '">복사</button> <a class="btn btn-sm btn-ghost" href="' + esc(ofrUrl(l.token)) + '" target="_blank" rel="noopener">링크 열기</a></td></tr>'; }).join('') + '</tbody></table></div>',
+      onMount: function (m) {
+        var rows = ls.map(function (l) { return [l.name || '', ofrPhoneTxt(l.phone), ofrSms(o, l)]; });
+        $$('[data-oc]', m).forEach(function (b) { b.onclick = function () { copyText(rows[Number(b.dataset.oc)][2]).then(function () { toast('문자 내용을 복사했어요.'); }, function () { toast('복사하지 못했어요.', 'err'); }); }; });
+        $('#osX', m).onclick = function () { downloadXlsx('오더문자_' + todayYmd() + '.xlsx', [{ name: '문자', widths: [12, 16, 60], rows: [['이름', '휴대폰', '문자 내용']].concat(rows) }]); };
+        $('#osT', m).onclick = function () { copyText([['이름', '휴대폰', '문자 내용']].concat(rows).map(function (r) { return r.map(function (v) { return /[\t\n"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join('\t'); }).join('\n')).then(function () { toast('표로 복사했어요. 엑셀에 붙여 넣으세요.'); }, function () { toast('복사하지 못했어요.', 'err'); }); };
+      } });
+  }
+  function ofrLinkTxt(l) {
+    if (l.revoked) return '<span class="sr-b gray">취소됨</span>';
+    if (l.accept) return '<span class="sr-b ok">수락 ' + esc(l.accept.slice(11)) + '</span>';
+    if (l.decline) return '<span class="sr-b red">거절</span>';
+    return l.seen ? '<span class="sr-b">봄 ' + esc(l.seen.slice(11)) + '</span>' : '<span class="muted small">안 봄</span>';
+  }
+  function ofrCard(o, open) {
+    var s = OFR_ST[o.status] || [o.status, 'gray'], d = o.data || {}, ls = o.links || [], w = ls.filter(function (l) { return l.token === o.taken; })[0];
+    var cnt = function (k) { return ls.filter(function (l) { return l[k] && !l.revoked; }).length; };
+    return '<div class="ofr-card st-' + esc(o.status) + '" data-oid="' + esc(o.id) + '"><div class="row-between" style="gap:8px;flex-wrap:wrap"><div><span class="ofr-st ' + s[1] + '">' + s[0] + '</span> <b>' + esc(ofrSum(d)) + '</b>' + (d.loadAt ? ' <span class="muted small">' + esc(ofrWhenTxt(d.loadAt)) + ' 상차</span>' : '') + '</div>' +
+      '<div class="muted small">' + esc(o.by) + ' · ' + esc(o.at.slice(5)) + ' · 보냄 ' + ls.length + ' · 봄 ' + cnt('seen') + ' · 거절 ' + cnt('decline') + '</div></div>' +
+      (w ? '<div class="ofr-win">✅ <b>' + esc(w.name || '(이름 없음)') + '</b> ' + esc(w.car) + ' <a href="tel:' + esc(w.phone) + '">' + esc(ofrPhoneTxt(w.phone)) + '</a> <span class="muted small">수락 ' + esc(w.accept.slice(5)) + '</span><br>' +
+        OFR_STEPS.map(function (x) { return '<span class="ofr-step' + (w[x[0]] ? ' on' : '') + '">' + x[1] + (w[x[0]] ? ' ' + esc(w[x[0]].slice(11)) : '') + '</span>'; }).join('') +
+        '<span class="ofr-step' + (w.receipts.length ? ' on' : '') + '">인수증 ' + w.receipts.length + '장</span>' + w.receipts.map(function (r, i) { return ' <button type="button" class="btn btn-sm" data-rc="' + esc(o.id) + '|' + esc(w.token) + '|' + esc(r.id) + '">보기 ' + (i + 1) + '</button>'; }).join('') + '</div>' : '') +
+      (o.status === 'cancel' ? '<div class="muted small">취소: ' + esc(o.cancelBy) + ' · ' + esc(o.cancelAt.slice(5)) + '</div>' : '') +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">' + (o.status === 'open' || o.status === 'taken' ? '<button class="btn btn-sm" data-oa="send">링크·문자</button><button class="btn btn-sm" data-oa="add">기사 추가</button>' : '') +
+        (o.status === 'taken' ? '<button class="btn btn-sm" data-oa="revert">수락 되돌리기</button>' : '') + (o.status === 'open' || o.status === 'taken' ? '<button class="btn btn-sm btn-ghost" data-oa="cancel">오더 취소</button>' : '') +
+        '<button class="btn btn-sm btn-ghost" data-oa="more">' + (open ? '기사별 닫기 ▴' : '기사별 보기 ▾') + '</button></div>' +
+      (open ? '<div class="table-wrap" style="margin-top:8px"><table class="data"><thead><tr><th class="left">기사</th><th class="left">휴대폰</th><th class="left">상태</th></tr></thead><tbody>' + ls.map(function (l) { return '<tr><td class="left">' + esc(l.name || '(이름 없음)') + (l.car ? ' <small class="muted">' + esc(l.car) + '</small>' : '') + '</td><td class="left nowrap">' + esc(ofrPhoneTxt(l.phone)) + '</td><td class="left">' + ofrLinkTxt(l) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') + '</div>';
+  }
+  /** 보낸 오더 목록 (최근 14일 + 아직 받는 중·운행 중) · 30초마다 새로 */
+  function openOfferList(focus) {
+    var list = null, opened = {}, timer = null; if (focus) opened[focus] = 1;
+    modal({ title: '보낸 오더', eyebrow: '오더 보내기', wide: true, cls: 'ofr-modal', body: '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn btn-sm btn-primary" id="olNew">✉ 새 오더</button><button class="btn btn-sm" id="olRe">새로고침</button><span class="spacer"></span><button class="btn btn-sm btn-ghost" id="olBiz">🏢 사업자 정보 (기사 화면)</button></div><div id="olL" class="muted small">불러오는 중…</div>',
+      foot: '<button class="btn btn-primary" data-close>닫기</button>',
+      onMount: function (m, close) {
+        var draw = function () {
+          var box = $('#olL', m); if (!list) return;
+          box.innerHTML = list.length ? list.map(function (o) { return ofrCard(o, !!opened[o.id]); }).join('') : '<p class="muted">최근 14일에 보낸 오더가 없어요. 배차검색에서 기사를 체크하고 [오더 보내기]를 누르세요.</p>';
+          $$('[data-oid]', box).forEach(function (c) {
+            var o = list.filter(function (x) { return x.id === c.dataset.oid; })[0];
+            $$('[data-oa]', c).forEach(function (b) { b.onclick = function () {
+              var a = b.dataset.oa;
+              if (a === 'more') { opened[o.id] = !opened[o.id]; return draw(); }
+              if (a === 'send') return openOfferSend(o);
+              if (a === 'add') return openOfferAdd(o, function (r) { put(r.offer); });
+              if (a === 'revert' && !confirm('수락을 되돌릴까요?\n그 기사 링크는 "취소됨"으로 바뀌고, 상차 일시 전이면 다른 기사가 다시 수락할 수 있어요.')) return;
+              if (a === 'cancel' && !confirm('이 오더를 취소할까요? 모든 기사 링크가 "취소된 오더"로 바뀌어요.')) return;
+              busy(b, true, '…'); api(a === 'revert' ? 'offer.revert' : 'offer.cancel', { id: o.id }).then(function (r) { put(r.offer); toast(a === 'revert' ? '수락을 되돌렸어요.' : '오더를 취소했어요.'); }).catch(function (err) { busy(b, false); toast(err.message, 'err'); });
+            }; });
+            $$('[data-rc]', c).forEach(function (b) { b.onclick = function () { var p = b.dataset.rc.split('|'); busy(b, true, '…'); api('offer.receipt', { id: p[0], tk: p[1], rid: p[2] }).then(function (r) { busy(b, false); modal({ title: '인수증', wide: true, body: '<img src="data:' + esc(r.mime || 'image/jpeg') + ';base64,' + esc(r.data) + '" alt="인수증" style="max-width:100%">' }); }).catch(function (err) { busy(b, false); toast(err.message, 'err'); }); }; });
+          });
+          var f = focus && $('[data-oid="' + focus + '"]', box); if (f) { f.scrollIntoView({ block: 'nearest' }); f.classList.add('hit'); focus = ''; }
+        };
+        var put = function (o) { list = list.map(function (x) { return x.id === o.id ? o : x; }); draw(); };
+        var load = function (quiet) { return api('offer.list', {}).then(function (r) { list = r.list || []; draw(); }).catch(function (err) { if (!quiet) $('#olL', m).innerHTML = '<p class="err-text">' + esc(err.message) + '</p>'; }); };
+        $('#olRe', m).onclick = function () { load(); };
+        $('#olNew', m).onclick = function () { close(); openOfferMake(Object.keys(ofrSel()).map(function (k) { return ofrSel()[k]; })); };
+        $('#olBiz', m).onclick = openOfferBiz;
+        timer = setInterval(function () { if (!document.body.contains(m)) return clearInterval(timer); if (document.visibilityState === 'visible') load(true); }, 30000);
+        load();
+      } });
+  }
+  function openOfferAdd(o, done) {
+    modal({ title: '기사 추가', eyebrow: '오더 보내기', body: '<p class="muted small" style="margin-top:0">한 줄에 한 명: <b>휴대폰, 이름</b> (이름은 빼도 돼요). 이미 보낸 번호는 빼요.</p><textarea class="input" id="oaT" rows="6" placeholder="010-0000-0000, 홍길동"></textarea>',
+      foot: '<button class="btn btn-ghost" data-close>닫기</button><button class="btn btn-primary" id="oaGo">추가하고 링크 만들기</button>',
+      onMount: function (m, close) {
+        $('#oaGo', m).onclick = function () {
+          var to = $('#oaT', m).value.split('\n').map(function (ln) { var p = ln.split(/[,\t]/); return { phone: ofrMobile(p[0]), name: String(p[1] || '').trim() }; }).filter(function (x) { return x.phone; }), b = this;
+          if (!to.length) return toast('휴대폰 번호를 넣어 주세요.', 'err');
+          var before = (o.links || []).map(function (l) { return l.token; }); busy(b, true, '…');
+          api('offer.add', { id: o.id, to: to }).then(function (r) { close(); if (done) done(r); if (!r.added) return toast('새로 추가된 번호가 없어요.'); openOfferSend(r.offer, r.offer.links.map(function (l) { return l.token; }).filter(function (t) { return before.indexOf(t) === -1; })); }).catch(function (err) { busy(b, false); toast(err.message, 'err'); });
+        };
+      } });
+  }
+  /** 사업자 정보: 수락한 기사 화면의 '사업자 정보' 탭에 보여요(홈택스에서 직접 계산서 발행) · 관리자만 고침 · 저장소에는 넣지 않음 */
+  var OFR_BIZ = [['name', '상호'], ['no', '사업자등록번호'], ['ceo', '대표자'], ['addr', '사업장 주소'], ['type', '업태'], ['item', '종목'], ['email', '계산서 받을 메일'], ['memo', '기사에게 안내 (선택)']];
+  function openOfferBiz() {
+    var adm = state.user.role === 'admin';
+    modal({ title: '사업자 정보 (기사 화면)', eyebrow: '오더 보내기', body: '<p class="muted small" style="margin-top:0">오더를 수락한 기사 링크의 <b>사업자 정보</b> 탭에 보여요. 기사가 항목마다 [복사]해서 홈택스에서 계산서를 발행해요.' + (adm ? '' : ' 고치기는 관리자만 할 수 있어요.') + '</p><div id="obB" class="muted small">불러오는 중…</div>',
+      foot: '<button class="btn btn-ghost" data-close>닫기</button>' + (adm ? '<button class="btn btn-primary" id="obGo" disabled>저장</button>' : ''),
+      onMount: function (m, close) {
+        api('offer.biz', {}).then(function (r) {
+          var b = r.biz || {};
+          $('#obB', m).innerHTML = OFR_BIZ.map(function (x) { return '<label class="ofr-f"><span>' + x[1] + '</span>' + (x[0] === 'memo' ? '<textarea class="input" data-ob="memo" rows="2"' + (adm ? '' : ' readonly') + ' placeholder="예) 품목: 운송료 · 작성일자: 상차일">' + esc(b.memo) + '</textarea>' : '<input class="input" data-ob="' + x[0] + '" value="' + esc(b[x[0]]) + '"' + (adm ? '' : ' readonly') + '>') + '</label>'; }).join('');
+          var go = $('#obGo', m); if (!go) return; go.disabled = false;
+          go.onclick = function () { var o = {}; $$('[data-ob]', m).forEach(function (i) { o[i.dataset.ob] = i.value.trim(); }); busy(go, true, '저장 중…'); api('offer.bizSave', { biz: o }).then(function () { close(); toast('사업자 정보를 저장했어요.'); }).catch(function (err) { busy(go, false); toast(err.message, 'err'); }); };
+        }).catch(function (err) { $('#obB', m).innerHTML = '<p class="err-text">' + esc(err.message) + '</p>'; });
+      } });
+  }
   function renderSearch() {
     var st = srState(), an = state.an;
     st.memo = null; // 다른 직원이 누른 전화완료·비고를 새로 받게
-    $('#main').innerHTML = '<div class="card info-head"><div><div class="eyebrow">Dispatch search · 배차검색</div><h2>배차검색</h2><p class="muted small" style="margin:4px 0 0">새 오더가 왔을 때 예전에 같은 구간을 얼마에, 어떤 차로 했는지 찾아봐요. 칸마다 일부만 넣어도 돼요.</p></div></div>' +
+    $('#main').innerHTML = '<div class="card info-head"><div><div class="eyebrow">Dispatch search · 배차검색</div><h2>배차검색</h2><p class="muted small" style="margin:4px 0 0">새 오더가 왔을 때 예전에 같은 구간을 얼마에, 어떤 차로 했는지 찾아봐요. 칸마다 일부만 넣어도 돼요.</p></div><div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn btn-sm" id="srOfrList">📨 보낸 오더</button></div></div>' +
       '<form class="card sr-form" id="srForm" autocomplete="off"><div class="sr-grid">' + SR_FIELDS.map(function (x) {
         return '<label class="sr-f"><span>' + x[1] + (x[0] === 'weight' ? '<span class="sr-exact"><input type="checkbox" id="srExact"' + (st.exactW ? ' checked' : '') + '> 정확히</span>' : '') + '</span><input class="input" data-k="' + x[0] + '" value="' + esc(st.f[x[0]] || '') + '" placeholder="' + (x[0] === 'weight' && st.exactW ? '예) 1 → 1만 (11·1윙 제외)' : x[2]) + '"></label>';
       }).join('') + '</div><div class="sr-bar"><select class="input input-sm" id="srPeriod" style="width:auto">' + [['all', '전체 기간'], ['12', '최근 1년'], ['6', '최근 6개월'], ['3', '최근 3개월']].map(function (p) { return '<option value="' + p[0] + '"' + (st.period === p[0] ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select>' +
@@ -7290,6 +7445,7 @@
     $('#srPeriod').onchange = function () { st.period = this.value; go(); };
     $('#srExact').onchange = function () { st.exactW = this.checked; var w = $('#srForm [data-k=weight]'); w.placeholder = st.exactW ? '예) 1 → 1만 (11·1윙 제외)' : '예) 5 또는 2.5윙'; go(); };
     $('#srReset').onclick = function () { st.f = {}; st.period = 'all'; st.exactW = false; renderSearch(); };
+    $('#srOfrList').onclick = function () { openOfferList(); };
     if (an.rows) return drawSearch();
     $('#srOut').innerHTML = '<div class="card muted"><span class="spinner dark"></span> 배차 데이터 불러오는 중… <span id="anProg"></span></div>';
     loadAnalysis().then(function () { if (state.view === 'search') renderSearch(); })

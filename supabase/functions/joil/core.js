@@ -25,7 +25,8 @@ export var ACTIONS = ['login', 'me', 'logout', 'changePassword', 'publicSettings
   'dispatch.day', 'dispatch.month', 'dispatch.dayAll', 'dispatch.monthAll', 'dispatch.stamp', 'dispatch.tabs', 'dispatch.tabsSave', 'dispatch.import', 'dispatch.save', 'dispatch.deleteOrders', 'dispatch.note', 'dispatch.copyOrders', 'dispatch.moveOrders', 'dispatch.editOrder',
   'dispatch.rates', 'dispatch.ratesSave', 'dispatch.mapSave', 'dispatch.map', 'dispatch.price', 'dispatch.priceSave', 'dispatch.rateUp', 'dispatch.rateUpSave', 'dispatch.codes', 'dispatch.codesSave', 'dispatch.must', 'dispatch.mustSave', 'dispatch.notes', 'dispatch.notesSave', 'dispatch.geo', 'dispatch.receipt',
   'loading.list', 'loading.save', 'loading.delete', 'loading.photo', 'loading.photoAdd', 'loading.photoCap', 'loading.photoDelete', 'drivers.list', 'drivers.save', 'drivers.delete', 'dest.list', 'dest.save', 'loading.bulk', 'drivers.bulk', 'dispatch.history', 'admin.audit', 'dispatch.search',
-  'notice.list', 'notice.save', 'notice.delete', 'inq.list', 'inq.save', 'inq.delete', 'owners.list', 'owners.save', 'owners.delete', 'work.list', 'work.stamp', 'work.op', 'admin.usage', 'admin.routes', 'admin.routeRefetch', 'gen.sync', 'gen.search', 'gen.key', 'search.drvMemo', 'search.drvCall', 'search.drvNote'].concat(portActions());
+  'notice.list', 'notice.save', 'notice.delete', 'inq.list', 'inq.save', 'inq.delete', 'owners.list', 'owners.save', 'owners.delete', 'work.list', 'work.stamp', 'work.op', 'admin.usage', 'admin.routes', 'admin.routeRefetch', 'gen.sync', 'gen.search', 'gen.key', 'search.drvMemo', 'search.drvCall', 'search.drvNote',
+  'offer.make', 'offer.add', 'offer.list', 'offer.get', 'offer.cancel', 'offer.revert', 'offer.ack', 'offer.biz', 'offer.bizSave', 'offer.receipt', 'ofr.get', 'ofr.accept', 'ofr.decline', 'ofr.step', 'ofr.upload'].concat(portActions());
 /** 진짜 표로 옮긴 영역 (012): 액션 앞부분 → 시트 이름. props 'MOVED_시트'가 있을 때만 이 서버가 맡아요(없으면 gas.js 가 시트 그대로) */
 export var MOVED = { 'notice.': '공지', 'inq.': '문의기록', 'owners.': '업무담당', 'work.': '업무기록' };
 // 화면이 아무 설정도 안 옮겼을 때 쓰는 기본 공개 설정 (Calc.js joilDefaultSettings 에서 뽑은 것 · 옮기기 도구가 실제 값을 props.PUBLIC_SETTINGS 에 넣어요)
@@ -877,11 +878,165 @@ export function makeServer(sql, opts) {
     return placePhoto(req.id);
   }
 
+  /* ── 오더 보내기 (026): 배차검색에서 찾은 기사들에게 기사별 링크 → 선착순 수락(한 명만) · 운행 단계·인수증 · 사업자 정보(홈택스 발행용) ── */
+  var OFR_TXT = { from: 80, to: 80, ton: 20, item: 60, memo: 1000 }, OFR_TS = "to_char(%s at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI')";
+  var OFR_BIZ_KEYS = ['name', 'no', 'ceo', 'addr', 'type', 'item', 'email', 'memo'];
+  function ofrTs(c) { return OFR_TS.replace('%s', c) + ' ' + c.replace(/^.*\./, '') + '_t'; }
+  /** 'yyyy-MM-dd HH:mm' (화면 datetime-local 의 T 도) · 빈 값 = '' · 틀리면 오류 */
+  function ofrWhen(v, label) { v = String(v == null ? '' : v).trim().replace('T', ' ').slice(0, 16); if (!v) return ''; if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v)) throw err(label + ' 형식을 확인해 주세요. (예: 2026-12-22 09:00)'); return v; }
+  function ofrData(d) {
+    d = d || {}; var o = {};
+    Object.keys(OFR_TXT).forEach(function (k) { o[k] = String(d[k] == null ? '' : d[k]).replace(/\r/g, '').trim().slice(0, OFR_TXT[k]); if (k !== 'memo') o[k] = o[k].replace(/\s+/g, ' '); });
+    var p = Math.round(Number(String(d.price == null ? '' : d.price).replace(/[,\s원]/g, '')) || 0); if (p < 0 || p > 100000000) throw err('금액을 확인해 주세요.'); o.price = p;
+    o.loadAt = ofrWhen(d.loadAt, '상차 일시'); o.dropAt = ofrWhen(d.dropAt, '하차 일시');
+    if (!o.from || !o.to) throw err('상차지와 하차지를 넣어 주세요.');
+    return o;
+  }
+  function ofrPhone(v) { return String(v == null ? '' : v).replace(/\D/g, ''); }
+  function ofrTo(list) {
+    var seen = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (x) {
+      x = x || {}; var ph = ofrPhone(x.phone); if (!/^01\d{8,9}$/.test(ph) || seen[ph]) return; seen[ph] = 1;
+      out.push({ name: String(x.name || '').trim().slice(0, 40), car: String(x.car || '').trim().slice(0, 40), phone: ph });
+    });
+    if (!out.length) throw err('보낼 기사(휴대폰 번호)를 골라 주세요.');
+    if (out.length > 300) throw err('한 번에 300명까지 보낼 수 있어요.');
+    return out;
+  }
+  function ofrNewToken() { var b = new Uint8Array(15); crypto.getRandomValues(b); return Array.from(b).map(function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  function ofrMoney(d) { var p = Number(d.price) || 0, v = Math.round(p / 10); return { price: p, vat: v, total: p + v }; }
+  var OFR_LINK_SEL = 'token, offer_id, name, car, phone, receipts, ' + ['sent_at', 'seen_at', 'decline_at', 'accept_at', 'revoked_at', 'dep_at', 'arr_at', 'done_at', 'tax_at'].map(ofrTs).join(', ');
+  var OFR_SEL = 'id, status, data, created_by, created_name, taken_link, cancel_by, (status = \'open\' and close_at is not null and close_at <= now()) closed, ' + ['created_at', 'taken_at', 'cancel_at', 'close_at'].map(ofrTs).join(', ');
+  function ofrLinkPub(l) { return { token: l.token, name: l.name, car: l.car, phone: l.phone, sent: l.sent_at_t || '', seen: l.seen_at_t || '', decline: l.decline_at_t || '', accept: l.accept_at_t || '', revoked: l.revoked_at_t || '', dep: l.dep_at_t || '', arr: l.arr_at_t || '', done: l.done_at_t || '', tax: l.tax_at_t || '', receipts: parseJson(l.receipts, []).map(function (r) { return { id: r.id, at: r.at }; }) }; }
+  function ofrPub(o, links) { return { id: o.id, status: o.status === 'open' && o.closed ? 'closed' : o.status, data: parseJson(o.data, {}), by: o.created_name || o.created_by, at: o.created_at_t || '', takenAt: o.taken_at_t || '', taken: o.taken_link || '', cancelAt: o.cancel_at_t || '', cancelBy: o.cancel_by, links: (links || []).map(ofrLinkPub) }; }
+  async function ofrGet(id) { var o = (await Q(sql, 'select ' + OFR_SEL + ' from offers where id = $1', [String(id || '')]))[0]; if (!o) throw err('오더를 찾을 수 없어요.'); return o; }
+  async function ofrOne(id) { var o = await ofrGet(id); return { offer: ofrPub(o, await Q(sql, 'select ' + OFR_LINK_SEL + ' from offer_links where offer_id = $1 order by sent_at, phone', [o.id])) }; }
+  /** 알림 (배차검색 권한 직원 모두 · 금액 없음): 수락·완료·계산서 때마다 같은 줄을 새로 */
+  async function ofrAlert(o, l, what) {
+    var d = parseJson(o.data, {}), who = [l.name, l.car].filter(Boolean).join(' ') || l.phone;
+    await Q(sql, "insert into alerts (ref, kind, cust, date, n, nos, msg) values ($1, 'ofr', '', $2, 1, $3, $4) on conflict (ref) do update set msg = excluded.msg, date = excluded.date, updated_at = now(), resolved_at = null", ['ofr|' + o.id, ymd(), o.id, who + ' 기사 ' + what + ' · ' + d.from + ' → ' + d.to + (d.loadAt ? ' (' + d.loadAt.slice(5) + ' 상차)' : '')]);
+  }
+  async function ofrMake(session, req) {
+    var d = ofrData(req.data), to = ofrTo(req.to), id = newId('O'), close = d.loadAt ? d.loadAt + ':00+09' : null;
+    if (close && new Date(d.loadAt.replace(' ', 'T') + ':00+09:00').getTime() < Date.now()) throw err('상차 일시가 이미 지났어요.');
+    await sql.begin(async function (tx) {
+      var w = ctxWho(); if (w) await tx.unsafe("select set_config('joil.who', $1, true)", [w]);
+      await tx.unsafe('insert into offers (id, data, close_at, created_by, created_name) values ($1, $2::text::jsonb, $3::timestamptz, $4, $5)', [id, JSON.stringify(d), close, session.id, session.name || session.id]);
+      for (var x of to) await tx.unsafe('insert into offer_links (token, offer_id, name, car, phone) values ($1, $2, $3, $4, $5)', [ofrNewToken(), id, x.name, x.car, x.phone]);
+    });
+    return ofrOne(id);
+  }
+  async function ofrAdd(req) {
+    var o = await ofrGet(req.id); if (o.status === 'cancel') throw err('취소한 오더예요.');
+    var to = ofrTo(req.to), have = (await Q(sql, 'select phone from offer_links where offer_id = $1', [o.id])).map(function (r) { return r.phone; });
+    to = to.filter(function (x) { return have.indexOf(x.phone) === -1; });
+    for (var x of to) await Q(sql, 'insert into offer_links (token, offer_id, name, car, phone) values ($1, $2, $3, $4, $5)', [ofrNewToken(), o.id, x.name, x.car, x.phone]);
+    var r = await ofrOne(o.id); r.added = to.length; return r;
+  }
+  async function ofrList(req) {
+    var days = Math.max(1, Math.min(90, Math.floor(Number(req.days) || 14)));
+    var os = await Q(sql, 'select ' + OFR_SEL + " from offers where created_at > now() - $1::int * interval '1 day' or status = 'open' or (status = 'taken' and taken_link in (select token from offer_links where done_at is null)) order by created_at desc limit 300", [days]);
+    var ls = os.length ? await Q(sql, 'select ' + OFR_LINK_SEL + ' from offer_links where offer_id = any($1) order by sent_at, phone', [os.map(function (o) { return o.id; })]) : [];
+    return { list: os.map(function (o) { return ofrPub(o, ls.filter(function (l) { return l.offer_id === o.id; })); }) };
+  }
+  async function ofrCancel(session, req) {
+    var o = await ofrGet(req.id); if (o.status === 'cancel') return ofrOne(o.id);
+    await Q(sql, "update offers set status = 'cancel', cancel_at = now(), cancel_by = $2 where id = $1 and status <> 'cancel'", [o.id, session.name || session.id]);
+    await Q(sql, "update alerts set resolved_at = now() where ref = $1 and resolved_at is null", ['ofr|' + o.id]);
+    return ofrOne(o.id);
+  }
+  /** 수락 되돌리기: 그 기사 링크는 '취소됨', 오더는 다시 받는 중 (상차 일시가 남았으면 다른 기사가 수락 가능) */
+  async function ofrRevert(req) {
+    var o = await ofrGet(req.id); if (o.status !== 'taken') throw err('수락된 오더가 아니에요.');
+    await sql.begin(async function (tx) {
+      var w = ctxWho(); if (w) await tx.unsafe("select set_config('joil.who', $1, true)", [w]);
+      await tx.unsafe('update offer_links set revoked_at = now() where token = $1', [o.taken_link]);
+      await tx.unsafe("update offers set status = 'open', taken_link = null, taken_at = null where id = $1 and status = 'taken'", [o.id]);
+    });
+    await Q(sql, "update alerts set resolved_at = now() where ref = $1 and resolved_at is null", ['ofr|' + o.id]);
+    return ofrOne(o.id);
+  }
+  async function ofrBiz() { var b = parseJson((await propsGet(sql, ['OFFER_BIZ'])).OFFER_BIZ, {}), o = {}; OFR_BIZ_KEYS.forEach(function (k) { o[k] = String(b[k] || ''); }); return o; }
+  async function ofrBizSave(session, req) {
+    if (session.role !== 'admin') throw err('관리자만 사용할 수 있습니다.');
+    var b = req.biz || {}, o = {}; OFR_BIZ_KEYS.forEach(function (k) { o[k] = String(b[k] == null ? '' : b[k]).trim().slice(0, k === 'memo' ? 500 : 120); });
+    await propSet(sql, 'OFFER_BIZ', JSON.stringify(o)); return { biz: o };
+  }
+  async function ofrReceipt(req) {
+    var l = (await Q(sql, 'select receipts from offer_links where token = $1 and offer_id = $2', [String(req.tk || ''), String(req.id || '')]))[0];
+    var f = l && parseJson(l.receipts, []).filter(function (r) { return r.id === String(req.rid || ''); })[0]; if (!f) throw err('사진을 찾을 수 없습니다.');
+    var r = await gas('int.fileGet', { fileId: f.file }); return { data: r.data, mime: 'image/jpeg' };
+  }
+  async function ofrStaff(session, action, req) {
+    switch (action) {
+      case 'offer.make': return ofrMake(session, req);
+      case 'offer.add': return ofrAdd(req);
+      case 'offer.list': return ofrList(req);
+      case 'offer.get': return ofrOne(req.id);
+      case 'offer.cancel': return ofrCancel(session, req);
+      case 'offer.revert': return ofrRevert(req);
+      case 'offer.ack': await Q(sql, "update alerts set resolved_at = now() where ref = $1 and resolved_at is null", ['ofr|' + String(req.id || '')]); return {};
+      case 'offer.biz': return { biz: await ofrBiz() };
+      case 'offer.bizSave': return ofrBizSave(session, req);
+      case 'offer.receipt': return ofrReceipt(req);
+    }
+    throw err('알 수 없는 요청입니다: ' + action);
+  }
+  /* 기사 쪽 (로그인 없이 링크 코드 t) */
+  async function ofrFind(t) {
+    var l = (await Q(sql, 'select ' + OFR_LINK_SEL + ' from offer_links where token = $1', [String(t || '')]))[0];
+    if (!l) throw err('링크를 찾을 수 없어요. 받은 문자의 링크를 다시 눌러 주세요.');
+    return { l: l, o: await ofrGet(l.offer_id) };
+  }
+  /** 기사 화면: state open(수락 가능)·mine(내가 수락)·taken(다른 기사)·closed(마감)·cancel(취소)·revoked(담당자가 내 수락을 취소) */
+  async function ofrView(x, extra) {
+    var l = x.l, o = x.o, d = parseJson(o.data, {}), mine = o.taken_link === l.token;
+    var state = l.revoked_at_t ? 'revoked' : o.status === 'cancel' ? 'cancel' : mine ? 'mine' : o.status === 'taken' ? 'taken' : o.closed ? 'closed' : 'open';
+    var out = { state: state, offer: { from: d.from, to: d.to, ton: d.ton || '', item: d.item || '', loadAt: d.loadAt || '', dropAt: d.dropAt || '' }, declined: !!l.decline_at_t };
+    if (state === 'open' || state === 'mine') { Object.assign(out.offer, ofrMoney(d)); out.offer.memo = d.memo || ''; }
+    if (state === 'mine') {
+      out.me = { name: l.name, car: l.car }; out.steps = { dep: l.dep_at_t || '', arr: l.arr_at_t || '', done: l.done_at_t || '', tax: l.tax_at_t || '' };
+      out.receipts = parseJson(l.receipts, []).map(function (r) { return { at: r.at }; }); out.biz = await ofrBiz(); out.acceptAt = l.accept_at_t || '';
+    }
+    return Object.assign(out, extra || {});
+  }
+  async function ofrDriver(action, req) {
+    var x = await ofrFind(req.t), l = x.l, o = x.o;
+    if (action === 'ofr.get') { if (!l.seen_at_t) await Q(sql, 'update offer_links set seen_at = now() where token = $1 and seen_at is null', [l.token]); return ofrView(await ofrFind(req.t)); }
+    if (action === 'ofr.accept') {
+      if (l.revoked_at_t) throw err('담당자가 이 배차를 취소했어요.');
+      if (o.taken_link === l.token) return ofrView(x);
+      var won = (await Q(sql, "update offers set status = 'taken', taken_link = $2, taken_at = now() where id = $1 and status = 'open' and (close_at is null or close_at > now()) returning id", [o.id, l.token])).length; // 한 문장이라 동시에 눌러도 한 명만
+      if (!won) return ofrView(await ofrFind(req.t), { lost: true });
+      await Q(sql, 'update offer_links set accept_at = now(), decline_at = null where token = $1', [l.token]);
+      x = await ofrFind(req.t); await ofrAlert(x.o, x.l, '수락'); return ofrView(x);
+    }
+    if (action === 'ofr.decline') { if (o.taken_link !== l.token && !l.revoked_at_t) await Q(sql, 'update offer_links set decline_at = now() where token = $1', [l.token]); return ofrView(await ofrFind(req.t)); }
+    if (o.taken_link !== l.token || l.revoked_at_t || o.status === 'cancel') throw err('수락한 오더가 아니에요.');
+    if (action === 'ofr.step') {
+      var col = { dep: 'dep_at', arr: 'arr_at', done: 'done_at', tax: 'tax_at' }[String(req.kind || '')]; if (!col) throw err('잘못된 요청이에요.');
+      await Q(sql, 'update offer_links set ' + col + ' = ' + (req.undo ? 'null' : 'coalesce(' + col + ', now())') + ' where token = $1', [l.token]);
+      if (!req.undo && (req.kind === 'done' || req.kind === 'tax')) await ofrAlert(o, l, req.kind === 'done' ? '운행 완료' : '계산서 발행했어요');
+      return ofrView(await ofrFind(req.t));
+    }
+    if (action === 'ofr.upload') {
+      var rs = parseJson(l.receipts, []); if (rs.length >= 10) throw err('인수증은 10장까지 올릴 수 있어요.');
+      var data = String(req.data || ''); if (!data) throw err('사진이 비어 있어요.'); if (data.length > 8.2 * 1024 * 1024) throw err('사진이 너무 커요.');
+      var d = parseJson(o.data, {}), name = ('오더_' + (d.loadAt || ymd()).slice(0, 10) + '_' + d.from + '-' + d.to + '_' + (l.car || l.phone) + '_' + stampTxt('HHmmss')).replace(/[\\/:*?"<>|\s]/g, '_') + '.jpg';
+      var r = await gas('int.filePut', { folder: 'receipt', name: name, data: data });
+      rs.push({ id: newId('R'), file: r.fileId, at: nowTxt().slice(0, 16) });
+      await Q(sql, 'update offer_links set receipts = $2::text::jsonb where token = $1', [l.token, JSON.stringify(rs)]);
+      return ofrView(await ofrFind(req.t));
+    }
+    throw err('알 수 없는 요청입니다: ' + action);
+  }
+
   /* ───────────── 요청 처리 (Code.js handle_ 와 같은 순서·같은 오류 문구) ───────────── */
   async function handle(req) {
     var action = String(req.action || '');
     if (action === 'login') return login(req.id, req.password, req.keep);
-    if (/^drv\./.test(action)) { var cd = ctxStore.getStore(); if (cd) cd.who = '기사 링크'; }
+    if (/^drv\.|^ofr\./.test(action)) { var cd = ctxStore.getStore(); if (cd) cd.who = '기사 링크'; }
+    if (/^ofr\./.test(action)) return ofrDriver(action, req); // 오더 보내기 기사 링크 (026)
     if (action === 'drv.get') return drvGet(req.t);
     if (action === 'drv.upload') return drvUpload(req);
     if (action === 'drv.photo') return drvPhoto(req);
@@ -908,6 +1063,7 @@ export function makeServer(sql, opts) {
     if (action === 'gen.search') { requirePerm(session, 'quote'); return genSearch(session, req); }
     if (action === 'gen.key') return genKey(session);
     if (/^search\.drv/.test(action)) { requirePerm(session, 'search'); return action === 'search.drvMemo' ? sdMemo(req) : action === 'search.drvCall' ? sdCall(session, req) : action === 'search.drvNote' ? sdNote(session, req) : Promise.reject(err('알 수 없는 요청입니다: ' + action)); } // 배차검색 기사 메모(024)
+    if (/^offer\./.test(action)) { requirePerm(session, 'search'); return ofrStaff(session, action, req); } // 오더 보내기 (026 · 배차검색 권한)
     if (port.has(action)) return port.handle(action, session, req); // 옮긴 Code.js 영역 (port.js · 권한 확인도 거기서)
     if (/^dispatch\.|^loading\.|^drivers\.|^dest\.|^inq\.|^owners\./.test(action)) requirePerm(session, 'quote'); // Code.js QUOTE_ACTIONS 안의 배차 액션들 · 문의·업무담당
     switch (action) {
