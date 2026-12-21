@@ -14,7 +14,7 @@ var DISP_CUST0 = '쿠팡부자재';
 var DISP_STATUS = ['배차전', '배차완료', '정보넘김', '회차', '정보변경', '조일배차'];
 var DISP_TRK_FIELDS = ['car', 'driver', 'phone', 'time', 'ton', 'memo'];
 var DISP_JOIN_KEYS = ['car', 'driver', 'phone', 'time', 'ton', 'status'];
-var DISP_PATCH_KEYS = DISP_TRK_FIELDS.concat(['status', 'retCost', 'wait', 'support', 'join', 'rev', 'cost']);
+var DISP_PATCH_KEYS = DISP_TRK_FIELDS.concat(['status', 'retCost', 'wait', 'support', 'join', 'rev', 'cost', 'src']); // src: 배차 업체(차를 준 업체명·전화 · 직원만)
 var DISP_EDIT_KEYS = ['bundle', 'kg', 'item', 'fc', 'addr', 'hours', 'dock', 'm1', 'm2', 'm3', 'rsv', 'rsvCode', 'drop']; // drop: 컬리 하차 상세(여러 줄)
 var DISP_RATE_TONS = ['1톤', '2.5톤', '3.5톤', '5톤', '8톤', '11톤', '14톤', '18톤'];
 var PLACE_PHOTO_MAX = 2;
@@ -205,7 +205,7 @@ export function makeServer(sql, opts) {
   function dispDate(d) { d = String(d || '').trim(); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw err('날짜 형식은 YYYY-MM-DD 입니다: ' + d); return d; }
   function dispCo(key) { return String(key || '').replace(/\/.*$/, ''); }
   function ordRow(r) { return { id: r.id, cust: r.cust, date: r.date, key: r.key, d: parseJson(r.data, {}) || {}, truck: r.truck == null ? '' : Number(r.truck), seq: Number(r.seq) || 0, by: r.by_name || '', at: fmt(r.at), noteIn: r.note_in || '', noteDrv: r.note_drv || '' }; }
-  function trkRow(r) { return { cust: r.cust, date: r.date, no: Number(r.no), car: r.car, driver: r.driver, phone: r.phone, time: r.time, ton: r.ton, memo: r.memo, by: r.by_name || '', at: fmt(r.at), token: r.token || '', status: dispStatus(r.status), retCost: Number(r.ret_cost) || 0, wait: Number(r.wait) || 0, support: Number(r.support) || 0, join: r.join_tk || '', rev: r.rev == null ? null : Number(r.rev), cost: r.cost == null ? null : Number(r.cost) }; }
+  function trkRow(r) { return { cust: r.cust, date: r.date, no: Number(r.no), car: r.car, driver: r.driver, phone: r.phone, time: r.time, ton: r.ton, memo: r.memo, by: r.by_name || '', at: fmt(r.at), token: r.token || '', status: dispStatus(r.status), retCost: Number(r.ret_cost) || 0, wait: Number(r.wait) || 0, support: Number(r.support) || 0, join: r.join_tk || '', rev: r.rev == null ? null : Number(r.rev), cost: r.cost == null ? null : Number(r.cost), src: r.src || '' }; }
   var ORD_SORT = ' order by date, seq, ord', TRK_SORT = ' order by date, no, uid';
   async function dispOrdersDay(db, cust, date) { return (await Q(db, 'select * from disp_orders where cust = $1 and date = $2' + ORD_SORT, [cust, date])).map(ordRow); }
   async function dispTrucksDay(db, cust, date) { return (await Q(db, 'select * from disp_trucks where cust = $1 and date = $2' + TRK_SORT, [cust, date])).map(trkRow); }
@@ -248,7 +248,7 @@ export function makeServer(sql, opts) {
       if (!cost) (r.trucks || []).forEach(function (t) { delete t.retCost; delete t.wait; delete t.support; });
       if (!canCost(session)) (r.trucks || []).forEach(function (t) { delete t.rev; delete t.cost; });
       if (partner) (r.orders || []).forEach(function (o) { o.noteIn = ''; });
-      if (partner) (r.trucks || []).forEach(function (t) { t.join = ''; });
+      if (partner) (r.trucks || []).forEach(function (t) { t.join = ''; delete t.src; });
       return r;
     };
     if (out && out.byKey) Object.keys(out.byKey).forEach(function (k) { one(out.byKey[k]); }); else one(out);
@@ -374,13 +374,13 @@ export function makeServer(sql, opts) {
     var pt = (req.trucks || []).slice().sort(function (a, b) { return (a.token ? 0 : 1) - (b.token ? 0 : 1); });
     pt.forEach(function (p) {
       var x = byTok(p.token) || byNo(Number(p.from != null ? p.from : p.no));
-      if (!x) { x = { no: Number(p.no), token: '', car: '', driver: '', phone: '', time: '', ton: '', memo: '', status: '', retCost: 0, wait: 0, support: 0, join: '', rev: null, cost: null }; list.push(x); }
+      if (!x) { x = { no: Number(p.no), token: '', car: '', driver: '', phone: '', time: '', ton: '', memo: '', status: '', retCost: 0, wait: 0, support: 0, join: '', rev: null, cost: null, src: '' }; list.push(x); }
       used.push(x); x.no = Math.max(1, Math.round(Number(p.no)) || 1);
       var set = p.set || {}; DISP_PATCH_KEYS.forEach(function (k) { if (set[k] !== undefined) x[k] = set[k]; });
     });
     return list;
   }
-  var TRK_COLS = '(cust, date, no, car, driver, phone, time, ton, memo, by_name, at, token, status, ret_cost, wait, support, join_tk, rev, cost)';
+  var TRK_COLS = '(cust, date, no, car, driver, phone, time, ton, memo, by_name, at, token, status, ret_cost, wait, support, join_tk, rev, cost, src)';
   async function dispSave(session, req0) {
     var cust = dispCust(req0.cust), date = dispDate(req0.date), drvCh = false, co = dispCo(cust);
     var touched = await locked('disp|' + co + '|' + date, async function (tx) { // 합차가 같은 업체 다른 탭까지 고쳐서 업체(탭 앞부분)·날짜로 줄 세워요
@@ -413,10 +413,10 @@ export function makeServer(sql, opts) {
         var c3 = cost ? [money(t.retCost), money(t.wait), money(t.support)] : [o.retCost || 0, o.wait || 0, o.support || 0];
         var jn = String(t.join !== undefined ? t.join || '' : o.join || ''); if (!/^[0-9a-f]{20}$/.test(jn) || jn === tok) jn = '';
         var fix = function (k) { return cost && t[k] !== undefined ? (t[k] === '' || t[k] == null ? null : Math.max(0, Math.min(Math.round(Number(String(t[k]).replace(/[^0-9.]/g, ''))) || 0, 100000000))) : (o[k] == null ? null : o[k]); };
-        return [cust, date, no].concat(DISP_TRK_FIELDS.map(function (k) { return String(t[k] || '').slice(0, 300); })).concat([session.name, now, tok, stt]).concat(c3).concat([jn, fix('rev'), fix('cost')]);
+        return [cust, date, no].concat(DISP_TRK_FIELDS.map(function (k) { return String(t[k] || '').slice(0, 300); })).concat([session.name, now, tok, stt]).concat(c3).concat([jn, fix('rev'), fix('cost'), String(!partner && t.src !== undefined ? t.src == null ? '' : t.src : o.src || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 100)]);
       });
       await Q(tx, 'delete from disp_trucks where cust = $1 and date = $2', [cust, date]);
-      for (var a of add) await Q(tx, 'insert into disp_trucks ' + TRK_COLS + ' values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)', a);
+      for (var a of add) await Q(tx, 'insert into disp_trucks ' + TRK_COLS + ' values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)', a);
       if (Object.keys(moved).length) {
         for (var rc of await Q(tx, 'select id, no from receipts where cust = $1 and date = $2', [cust, date])) if (moved[Number(rc.no)] != null) await Q(tx, 'update receipts set no = $2 where id = $1', [rc.id, moved[Number(rc.no)]]);
       }
