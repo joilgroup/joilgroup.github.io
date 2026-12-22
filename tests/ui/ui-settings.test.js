@@ -33,6 +33,18 @@ T.run(async function () {
   await p.emulateMedia({ colorScheme: 'light' }); await p.waitForTimeout(200);
   ok('기기를 밝게 바꾸면 바로 밝게', (await attr()).indexOf('light|') === 0);
   await p.keyboard.press('Escape');
+  // 배차 오더 표: 호차별 음영(JS 가 칠함)도 어둡게 — 밝은 음영 + 밝은 글자면 안 보여서 (사용자 제보)
+  var DATE = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), K = '쿠팡부자재/평택';
+  await T.api(p, 'dispatch.import', { cust: K, rows: [{ date: DATE, key: 'u1', d: { fc: '가짜센터', bundle: '5', kg: '500', date: DATE, from: '가짜출발', addr: '가상도 1' } }] });
+  var dd = await T.api(p, 'dispatch.day', { cust: K, date: DATE });
+  await T.api(p, 'dispatch.save', { cust: K, date: DATE, orders: dd.orders.map(function (x) { return { id: x.id, truck: 1, seq: 1 }; }), trucks: [{ no: 1 }] });
+  await p.click('[data-act="ui"]'); await p.waitForSelector('.ui-set [data-ui=theme]'); await p.click('.ui-set [data-ui=theme] [data-v=light]'); await p.keyboard.press('Escape');
+  await T.dispatch(p, DATE, '쿠팡부자재'); await T.tab(p, '부자재-평택'); await p.waitForSelector('.dp-table tr[data-o][style]', { timeout: 10000 });
+  var lum = function () { return p.$eval('.dp-table tr[data-o][style]', function (r) { var m = getComputedStyle(r).backgroundColor.match(/\d+/g).map(Number); return (m[0] * 299 + m[1] * 587 + m[2] * 114) / 1000; }); };
+  var l1 = await lum();
+  await p.click('[data-act="ui"]'); await p.waitForSelector('.ui-set [data-ui=theme]'); await p.click('.ui-set [data-ui=theme] [data-v=dark]'); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  var l2 = await lum();
+  ok('호차 음영: 밝게 = 밝은 색, 어둡게 = 바로 어두운 색', l1 > 180 && l2 < 90, [l1, l2]);
   await p.emulateMedia({ media: 'print', colorScheme: 'dark' }); await p.waitForTimeout(100);
   var pr = await p.evaluate(function () { return getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(); });
   ok('인쇄할 때는 늘 밝게(글자 어두운 색)', /^#1/i.test(pr), pr);

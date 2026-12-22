@@ -408,7 +408,7 @@
     if (u.font && u.font !== 'm') d.setAttribute('data-font', u.font); else d.removeAttribute('data-font');
     if (u.dense) d.setAttribute('data-dense', '1'); else d.removeAttribute('data-dense');
   }
-  function uiSet(k, v) { var u = uiGet(); u[k] = v; try { localStorage.setItem(UI_KEY, JSON.stringify(u)); } catch (e) { /* 저장 못 해도 지금 화면엔 적용 */ } uiApply(u); }
+  function uiSet(k, v) { var u = uiGet(); u[k] = v; try { localStorage.setItem(UI_KEY, JSON.stringify(u)); } catch (e) { /* 저장 못 해도 지금 화면엔 적용 */ } uiApply(u); if (k === 'theme' && state.view === 'dispatch' && $('.dp-table')) { try { drawDispDay(true); } catch (e) { /* 다음에 그릴 때 바뀜 */ } } } // 호차 음영은 JS 가 칠해서 다시 그려야 바뀜
   (function () { if (!window.matchMedia) return; var mq = matchMedia('(prefers-color-scheme: dark)'), f = function () { if (uiGet().theme === 'auto') uiApply(); }; if (mq.addEventListener) mq.addEventListener('change', f); else if (mq.addListener) mq.addListener(f); })();
   uiApply();
   var UI_OPTS = [['theme', '화면 색', [['light', '☀ 밝게'], ['dark', '🌙 어둡게'], ['auto', '💻 기기 설정 따라']], 'light'],
@@ -9130,7 +9130,10 @@
   /** 오더 표 호차별 음영 (노란색은 '미배정'용이라 뺐어요) */
   var TRUCK_SHADES = ['#DCEBFA', '#E3F2DA', '#F6E1EC', '#E6E0F7', '#DDF1EF', '#F9E5D6', '#E9EEF3', '#EAF4D3', '#F3DDDD', '#DDE7F0'];
   var KIND_SHADES = ['#E3EEF9', '#FBE6D4', '#E6F1DC', '#EFE3F6', '#FCF1C9', '#DDF0EE'];
-  function kindShade(k) { if (!k || k === '부자재') return ''; var h = 0; for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0; return KIND_SHADES[h % KIND_SHADES.length]; }
+  var TRUCK_SHADES_DK = ['#223344', '#303E28', '#3F2734', '#2D2541', '#293D3B', '#443122', '#2C333A', '#384125', '#3E2828', '#2A333C'], KIND_SHADES_DK = ['#273644', '#47311F', '#2F3D25', '#3A2944', '#4A4021', '#2A403E']; // 다크 모드용 (밝은 음영 + 밝은 글자면 안 보여서)
+  function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
+  function truckShade(t) { var l = isDark() ? TRUCK_SHADES_DK : TRUCK_SHADES; return l[(Number(t) - 1) % l.length]; }
+  function kindShade(k) { if (!k || k === '부자재') return ''; var h = 0; for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0; return (isDark() ? KIND_SHADES_DK : KIND_SHADES)[h % KIND_SHADES.length]; }
   var DISP_EXTRA = [['wait', '대기료'], ['support', '운송료지원']];
   function dispMini(t) { return t.status === '정보넘김' || t.status === '회차'; }
   function statusSelect(D, no, t) {
@@ -9447,7 +9450,7 @@
         (orders.length ? '<div class="table-wrap"><table class="data dp-table"><thead><tr><th></th><th><input type="checkbox" id="dpAll"' + (isPartner() ? ' disabled' : '') + '></th><th>호차</th>' + (C.ordHead || '<th class="left">센터명</th><th class="left">도착지</th><th class="left">Item</th><th>번들</th><th>kg</th><th class="left">주소</th><th class="left">상하차 가능시간</th>') + '<th class="left">공지</th></tr></thead><tbody>' +
           orders.map(function (o) {
             var on = !!st.sel[o.id], t = o.truck, dropTag = o.d.drop ? '<span class="nt drop" title="' + esc(o.d.drop) + '">📦 하차 상세</span>' : '';
-            return '<tr data-o="' + esc(o.id) + '" class="' + (t === '' || t == null ? 'un' : '') + (on ? ' on' : '') + '"' + (t === '' || t == null ? '' : ' style="background:' + TRUCK_SHADES[(Number(t) - 1) % TRUCK_SHADES.length] + '"') + '><td class="dp-drag" title="끌어서 순서 바꾸기">⠿</td><td><input type="checkbox" data-sel="' + esc(o.id) + '"' + (on ? ' checked' : '') + (isPartner() ? ' disabled' : '') + '></td>' +
+            return '<tr data-o="' + esc(o.id) + '" class="' + (t === '' || t == null ? 'un' : '') + (on ? ' on' : '') + '"' + (t === '' || t == null ? '' : ' style="background:' + truckShade(t) + '"') + '><td class="dp-drag" title="끌어서 순서 바꾸기">⠿</td><td><input type="checkbox" data-sel="' + esc(o.id) + '"' + (on ? ' checked' : '') + (isPartner() ? ' disabled' : '') + '></td>' +
               '<td><input class="input input-sm num dp-tno" data-t="' + esc(o.id) + '" value="' + (t === '' || t == null ? '' : t) + '" inputmode="numeric"' + (isPartner() ? ' disabled' : '') + '></td><td class="left"><b>' + esc(o.d.fc) + '</b>' + (isPartner() ? '' : ' <button type="button" class="dp-edit" data-oedit="' + esc(o.id) + '" title="오더 고치기 (번들·무게 등)">고치기</button>') + (o.d.reFrom ? ' <span class="tt-re">재배차 ' + esc(o.d.reFrom) + '</span>' : '') + '</td>' + (C.ordCells ? C.ordCells(o, st.tab) : '<td class="left small">' + esc(o.d.dest) + '</td><td class="left small">' + esc(o.d.item) + '</td>' +
               '<td class="num"' + (dispPkg(o.d.bundle) ? ' title="' + esc(o.d.bundle) + '"' : '') + '>' + won(dispOrderB(o)) + '</td><td class="num">' + dispKgText(dispNum(o.d.kg), dispPkg(o.d.bundle)) + '</td><td class="left small"><div class="clip dp-addr" title="' + esc(o.d.addr) + '">' + esc(o.d.addr) + '</div>' + (C.addrFlag ? C.addrFlag(o) : '') + geoFlag(o) + '</td><td class="left small"><div class="clip dp-hrs" title="' + esc(o.d.hours) + '">' + esc(o.d.hours) + '</div></td>') + '<td class="left dp-note">' + dispCnHtml(o.d.fc) + (isPartner() ? (o.noteDrv ? '<span class="nt drv">📢 ' + esc(o.noteDrv) + '</span>' : '') + dropTag : '<button type="button" class="dp-nb' + (o.noteIn || o.noteDrv || dropTag ? ' on' : '') + '" data-note="' + esc(o.id) + '" title="공지 쓰기">' + (o.noteIn || o.noteDrv || dropTag ? (o.noteIn ? '<span class="nt in">🔒 ' + esc(o.noteIn) + '</span>' : '') + (o.noteDrv ? '<span class="nt drv">📢 ' + esc(o.noteDrv) + '</span>' : '') + dropTag : '<span class="muted">＋ 공지</span>') + '</button>') + '</td></tr>';
           }).join('') + '</tbody></table></div>' + (isPartner() ? '' : '<p class="hint" style="margin:6px 0 0">같이 갈 오더를 체크하고 "새 호차로 묶기"를 누르거나, 호차 칸에 번호를 넣으세요. 다른 지역도 같은 호차면 하차지1·2로 나뉘어요. 줄을 끌어서 하차 순서를 바꿀 수 있어요.</p>')
