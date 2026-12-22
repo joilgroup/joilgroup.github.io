@@ -397,6 +397,35 @@
   /* ───────── 렌더 ───────── */
 
   /** 상단 메뉴: 단독 메뉴 [view, 이름] 또는 묶음 { g, label, items } (권한 없는 항목은 빠짐) */
+
+  /* ───────── 화면 설정 ⚙ (다크 모드·글씨 크기·촘촘하게 · 기기마다 localStorage · index.html 머리 스크립트와 같은 규칙) ───────── */
+  var UI_KEY = 'joil-ui';
+  function uiGet() { try { return JSON.parse(localStorage.getItem(UI_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function uiApply(u) {
+    u = u || uiGet(); var d = document.documentElement, t = u.theme || 'light';
+    if (t === 'auto') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    d.setAttribute('data-theme', t);
+    if (u.font && u.font !== 'm') d.setAttribute('data-font', u.font); else d.removeAttribute('data-font');
+    if (u.dense) d.setAttribute('data-dense', '1'); else d.removeAttribute('data-dense');
+  }
+  function uiSet(k, v) { var u = uiGet(); u[k] = v; try { localStorage.setItem(UI_KEY, JSON.stringify(u)); } catch (e) { /* 저장 못 해도 지금 화면엔 적용 */ } uiApply(u); }
+  (function () { if (!window.matchMedia) return; var mq = matchMedia('(prefers-color-scheme: dark)'), f = function () { if (uiGet().theme === 'auto') uiApply(); }; if (mq.addEventListener) mq.addEventListener('change', f); else if (mq.addListener) mq.addListener(f); })();
+  uiApply();
+  var UI_OPTS = [['theme', '화면 색', [['light', '☀ 밝게'], ['dark', '🌙 어둡게'], ['auto', '💻 기기 설정 따라']], 'light'],
+    ['font', '글씨 크기', [['s', '작게'], ['m', '보통'], ['l', '크게'], ['xl', '아주 크게']], 'm'],
+    ['dense', '표·카드 간격', [['', '넉넉하게'], ['1', '촘촘하게']], '']];
+  function openUiSettings() {
+    modal({ title: '화면 설정', eyebrow: '이 기기에만 적용', cls: 'ui-set',
+      body: '<p class="muted small" style="margin-top:0">고르면 바로 바뀌어요. 이 컴퓨터·태블릿에만 저장돼요(다른 기기는 따로).</p>' + UI_OPTS.map(function (o) {
+        var cur = uiGet()[o[0]]; if (cur == null) cur = o[3];
+        return '<div class="field"><label>' + o[1] + '</label><div class="segmented wrap-seg" data-ui="' + o[0] + '">' + o[2].map(function (x) { return '<button type="button" data-v="' + x[0] + '" class="' + (String(cur) === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
+      }).join('') + '<div class="ui-prev card"><b>미리보기</b> <span class="muted small">· 평택 → 대구 5톤</span><div class="num" style="font-size:calc(22px * var(--fs));margin-top:4px">250,000원</div></div>',
+      foot: '<button class="btn btn-ghost" id="uiReset">처음대로</button><button class="btn btn-primary" data-close>닫기</button>',
+      onMount: function (m, close) {
+        $$('[data-ui]', m).forEach(function (g) { $$('button', g).forEach(function (b) { b.onclick = function () { uiSet(g.dataset.ui, b.dataset.v); $$('button', g).forEach(function (x) { x.classList.toggle('on', x === b); }); }; }); });
+        $('#uiReset', m).onclick = function () { try { localStorage.removeItem(UI_KEY); } catch (e) { /* 무시 */ } uiApply({}); close(); toast('화면 설정을 처음대로 돌렸어요.'); };
+      } });
+  }
   function navModel() {
     if (isPartner()) return [['dispatch', '배차시트']];
     var q = can('quote'), any = q || can('analysis') || can('search'), out = [];
@@ -502,6 +531,7 @@
       '<span class="name">' + esc(state.user.name) + '</span>' +
       (isPartner() ? '<span class="badge region">협력사</span>' : '<button class="btn btn-ghost btn-sm' + (state.view === 'help' ? ' on' : '') + '" data-act="help">도움말</button>') +
       '<button class="btn btn-ghost btn-sm alr-bell" id="alrBell" title="알림 (배차 할 일)" aria-label="알림">🔔<span class="alr-n" hidden></span></button>' +
+      '<button class="btn btn-ghost btn-sm ui-btn" data-act="ui" title="화면 설정 (다크 모드·글씨 크기·촘촘하게)" aria-label="화면 설정">⚙</button>' +
       '<button class="btn btn-ghost btn-sm" data-act="pw">비밀번호</button>' +
       '<button class="btn btn-sm" data-act="logout">로그아웃</button></div>' +
       '</div></header><main id="main"></main>';
@@ -555,6 +585,7 @@
       clearSession(); render();
     };
     $('[data-act="pw"]').onclick = function () { openChangePassword(false); };
+    $('[data-act="ui"]').onclick = openUiSettings;
     var hb = $('[data-act="help"]'); if (hb) hb.onclick = function () { state.view = 'help'; render(); window.scrollTo(0, 0); };
     $('.topbar .brand').onclick = function () { if (state.view !== 'home' && navItems().some(function (n) { return n[0] === 'home'; })) { state.view = 'home'; render(); } };
 

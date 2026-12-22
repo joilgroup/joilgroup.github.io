@@ -10,6 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%231E1C19'/%3E%3Cpath d='M0 13h32v2H0z' fill='%23E0472E'/%3E%3Cpath d='M0 15h32v2H0z' fill='%23F07A22'/%3E%3Cpath d='M0 17h32v2H0z' fill='%23F4BE2E'/%3E%3Cpath d='M0 19h32v2H0z' fill='%232A9DB0'/%3E%3C/svg%3E">
+  <!-- 화면 설정 ⚙ (다크 모드·글씨 크기·촘촘하게): 그리기 전에 html 에 붙여서 번쩍이지 않게 · app.js uiApply 와 같은 규칙 -->
+  <script>(function () { var u = {}; try { u = JSON.parse(localStorage.getItem('joil-ui') || '{}') || {}; } catch (e) {} var d = document.documentElement, t = u.theme || 'light'; if (t === 'auto') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; d.setAttribute('data-theme', t); if (u.font && u.font !== 'm') d.setAttribute('data-font', u.font); if (u.dense) d.setAttribute('data-dense', '1'); })();</script>
 </head>
 <body>
   <div id="app"></div>
