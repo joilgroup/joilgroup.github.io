@@ -9911,8 +9911,25 @@
       // 고른 탭(지역)만: 처음엔 전부
       var names = MT.map(function (t) { return t[0]; }); if (!st.mTabs || !st.mTabs.some(function (n) { return names.indexOf(n) !== -1; })) st.mTabs = names.slice();
       var on = function (tab) { return st.mTabs.indexOf(tab) !== -1; }, price = rev && PR ? dispPriceOf(PR, st.ym) : null;
-      $('#dpMTabs').innerHTML = MT.map(function (t) { return '<button type="button" class="chip' + (on(t[0]) ? ' on' : '') + '" data-mt="' + esc(t[0]) + '">' + esc(t[0]) + '</button>'; }).join('');
-      $$('[data-mt]').forEach(function (b) { b.onclick = function () { var n = b.dataset.mt, i = st.mTabs.indexOf(n); if (i === -1) st.mTabs.push(n); else if (st.mTabs.length > 1) st.mTabs.splice(i, 1); else { toast('탭을 하나 이상 골라야 해요.', 'err'); return; } drawDispMonth(); }; });
+      // 탭 고르기: 누르면 그 탭만 · Ctrl(⌘) 누르고 누르면 여러 개 · [조회]를 눌러야 표가 바뀜 (고를 때마다 다시 계산하면 느려서)
+      if (!quiet || !st.mDraft || !st.mDraft.length || !st.mDraft.every(function (n) { return names.indexOf(n) !== -1; })) st.mDraft = st.mTabs.slice(); // 1분마다 새로 고칠 때 고르던 것은 그대로
+      var same = function () { return st.mDraft.length === st.mTabs.length && st.mDraft.every(on); };
+      var paintTabs = function () {
+        var all = st.mDraft.length === names.length;
+        $('#dpMTabs').innerHTML = '<button type="button" class="chip' + (all ? ' on' : '') + '" data-mtall>전체</button>' + MT.map(function (t) { return '<button type="button" class="chip' + (!all && st.mDraft.indexOf(t[0]) !== -1 ? ' on' : '') + '" data-mt="' + esc(t[0]) + '" title="누르면 이 탭만 · Ctrl(⌘) 누르고 누르면 여러 개">' + esc(t[0]) + '</button>'; }).join('') +
+          '<button type="button" class="btn btn-sm' + (same() ? '' : ' btn-primary') + '" id="dpMGo" style="margin-left:6px">조회</button>' + (same() ? '' : '<span class="small" style="color:var(--orange);margin-left:6px">[조회]를 누르면 바뀌어요</span>');
+        $$('[data-mt]').forEach(function (bt) { bt.onclick = function (e) {
+          var n = bt.dataset.mt, multi = e.ctrlKey || e.metaKey, i = st.mDraft.indexOf(n);
+          if (!multi || st.mDraft.length === names.length) st.mDraft = [n];
+          else if (i === -1) st.mDraft.push(n);
+          else if (st.mDraft.length > 1) st.mDraft = st.mDraft.filter(function (x) { return x !== n; });
+          else return toast('탭을 하나 이상 골라야 해요.', 'err');
+          paintTabs();
+        }; });
+        $('[data-mtall]').onclick = function () { st.mDraft = names.slice(); paintTabs(); };
+        $('#dpMGo').onclick = function () { st.mTabs = st.mDraft.slice(); drawDispMonth(true, true); };
+      };
+      paintTabs();
       // 매입 단가 인상률: 미리보기(저장 안 함)면 그 %로 계산하고 저장된 값(mc0)과 비교
       var upOn = rev && RATE_UP_CUSTS.indexOf(st.cust) !== -1 && !!st.rates, pv = upOn && st.upPrev && st.upPrev.k === mk ? st.upPrev.v : null;
       var mc0 = dispMonthCalc(res, MT, on, price, money, rev), mcR = pv == null ? mc0 : dispMonthCalc(res, MT, on, price, money, rev, pv), orders = mcR.orders, tk = mcR.tk, cars = mcR.cars, unassigned = mcR.unassigned, rows = mcR.rows, sum = mcR.sum, tot = mcR.tot;
