@@ -9836,6 +9836,15 @@
     }).catch(function (err) { var el = $('#pfBody'); if (el) el.innerHTML = '<p class="err-text" style="margin:0">' + esc(err.message) + '</p>'; });
   }
   /** 월별 기록의 호차별 한 줄·합계 계산 (월별 기록·손익 대시보드가 같은 숫자를 쓰게 한 곳에) */
+  /** 월별 기록 '조일배차' 보기: ex = 조일배차 호차와 그 오더 빼기 · only = 조일배차 호차만 (미배정 오더도 빼요) */
+  function dispJoView(res, mode) {
+    if (mode !== 'ex' && mode !== 'only') return res;
+    return res.map(function (x) {
+      var drop = {}, trucks = (x.trucks || []).filter(function (t) { var k = (t.status === '조일배차') === (mode === 'only'); if (!k) drop[t.no] = 1; return k; });
+      var orders = (x.orders || []).filter(function (o) { var none = o.truck === '' || o.truck == null; return none ? mode !== 'only' : !drop[Number(o.truck)]; });
+      return Object.assign({}, x, { trucks: trucks, orders: orders });
+    });
+  }
   function dispMonthCalc(res, MT, on, price, money, rev, upOv) {
     var orders = [], tk = {}, cars = {};
     res.filter(function (r) { return on(r.tab); }).forEach(function (r) { r.orders.forEach(function (o) { o.tab = r.tab; dispCleanD(o.d); orders.push(o); }); r.trucks.forEach(function (t) { t.status = dispStatusFix(t.status); tk[r.tab + '|' + t.date + '|' + t.no] = t; }); });
@@ -9913,10 +9922,12 @@
       var on = function (tab) { return st.mTabs.indexOf(tab) !== -1; }, price = rev && PR ? dispPriceOf(PR, st.ym) : null;
       // 탭 고르기: 누르면 그 탭만 · Ctrl(⌘) 누르고 누르면 여러 개 · [조회]를 눌러야 표가 바뀜 (고를 때마다 다시 계산하면 느려서)
       if (!quiet || !st.mDraft || !st.mDraft.length || !st.mDraft.every(function (n) { return names.indexOf(n) !== -1; })) st.mDraft = st.mTabs.slice(); // 1분마다 새로 고칠 때 고르던 것은 그대로
-      var same = function () { return st.mDraft.length === st.mTabs.length && st.mDraft.every(on); };
+      st.mJo = st.mJo || 'all'; if (!quiet || !st.mJoDraft) st.mJoDraft = st.mJo; // 조일배차: all 포함 · ex 빼기 · only 만
+      var same = function () { return st.mDraft.length === st.mTabs.length && st.mDraft.every(on) && st.mJoDraft === st.mJo; };
       var paintTabs = function () {
         var all = st.mDraft.length === names.length;
         $('#dpMTabs').innerHTML = '<button type="button" class="chip' + (all ? ' on' : '') + '" data-mtall>전체</button>' + MT.map(function (t) { return '<button type="button" class="chip' + (!all && st.mDraft.indexOf(t[0]) !== -1 ? ' on' : '') + '" data-mt="' + esc(t[0]) + '" title="누르면 이 탭만 · Ctrl(⌘) 누르고 누르면 여러 개">' + esc(t[0]) + '</button>'; }).join('') +
+          '<span class="small muted" style="margin:0 2px 0 12px">조일배차</span>' + [['all', '포함'], ['ex', '빼기'], ['only', '만']].map(function (j) { return '<button type="button" class="chip' + (st.mJoDraft === j[0] ? ' on' : '') + '" data-mjo="' + j[0] + '">' + j[1] + '</button>'; }).join('') +
           '<button type="button" class="btn btn-sm' + (same() ? '' : ' btn-primary') + '" id="dpMGo" style="margin-left:6px">조회</button>' + (same() ? '' : '<span class="small" style="color:var(--orange);margin-left:6px">[조회]를 누르면 바뀌어요</span>');
         $$('[data-mt]').forEach(function (bt) { bt.onclick = function (e) {
           var n = bt.dataset.mt, multi = e.ctrlKey || e.metaKey, i = st.mDraft.indexOf(n);
@@ -9927,12 +9938,13 @@
           paintTabs();
         }; });
         $('[data-mtall]').onclick = function () { st.mDraft = names.slice(); paintTabs(); };
-        $('#dpMGo').onclick = function () { st.mTabs = st.mDraft.slice(); drawDispMonth(true, true); };
+        $$('[data-mjo]').forEach(function (bt) { bt.onclick = function () { st.mJoDraft = bt.dataset.mjo; paintTabs(); }; });
+        $('#dpMGo').onclick = function () { st.mTabs = st.mDraft.slice(); st.mJo = st.mJoDraft; drawDispMonth(true, true); };
       };
       paintTabs();
       // 매입 단가 인상률: 미리보기(저장 안 함)면 그 %로 계산하고 저장된 값(mc0)과 비교
       var upOn = rev && RATE_UP_CUSTS.indexOf(st.cust) !== -1 && !!st.rates, pv = upOn && st.upPrev && st.upPrev.k === mk ? st.upPrev.v : null;
-      var mc0 = dispMonthCalc(res, MT, on, price, money, rev), mcR = pv == null ? mc0 : dispMonthCalc(res, MT, on, price, money, rev, pv), orders = mcR.orders, tk = mcR.tk, cars = mcR.cars, unassigned = mcR.unassigned, rows = mcR.rows, sum = mcR.sum, tot = mcR.tot;
+      var resV = dispJoView(res, st.mJo), mc0 = dispMonthCalc(resV, MT, on, price, money, rev), mcR = pv == null ? mc0 : dispMonthCalc(resV, MT, on, price, money, rev, pv), orders = mcR.orders, tk = mcR.tk, cars = mcR.cars, unassigned = mcR.unassigned, rows = mcR.rows, sum = mcR.sum, tot = mcR.tot;
       var srcCol = rev && !isPartner() && res.some(function (r) { return (r.trucks || []).some(function (t) { return 'src' in t; }); }); // 배차 업체 칸 (서버가 예전이면 없음)
       if (srcCol) dispState().srcOk = 1;
       var kpis = MT.filter(function (t) { return sum[t[0]]; }).map(function (t) { var x = sum[t[0]]; return '<div><small>' + esc(t[0]) + '</small><b>' + (money ? won(x.amt) + '원' : won(x.t) + '대') + '</b><span class="small muted">' + won(x.t) + '대' + (x.ret ? ' (회차 ' + x.ret + ')' : '') + (x.jm ? ' (합차 ' + x.jm + '대 별도)' : '') + ' · ' + won(x.b) + '번들 · ' + won(x.kg) + 'kg' + (money && x.none ? ' · <span style="color:#C0392B">단가 없음 ' + x.none + '대 제외</span>' : '') + '</span></div>'; });
