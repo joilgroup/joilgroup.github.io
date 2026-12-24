@@ -45,6 +45,12 @@ T.run(async function () {
   await p.click('[data-act="ui"]'); await p.waitForSelector('.ui-set [data-ui=theme]'); await p.click('.ui-set [data-ui=theme] [data-v=dark]'); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   var l2 = await lum();
   ok('호차 음영: 밝게 = 밝은 색, 어둡게 = 바로 어두운 색', l1 > 180 && l2 < 90, [l1, l2]);
+  await p.click('[data-act="ui"]'); await p.waitForSelector('#uiReset'); await p.click('#uiReset');
+  await p.waitForTimeout(400); var l3 = await lum(); // 줄 색은 0.15초에 걸쳐 바뀜
+  ok('[처음대로] → 새로고침 없이 호차 음영도 바로 밝게 (사용자 제보)', l3 === l1, [l1, l3]);
+  await p.click('[data-act="ui"]'); await p.waitForSelector('.ui-set [data-ui=theme]'); await p.click('.ui-set [data-ui=theme] [data-v=auto]'); await p.keyboard.press('Escape');
+  await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(400); var l4 = await lum(); await p.emulateMedia({ colorScheme: 'light' }); await p.waitForTimeout(400); var l5 = await lum();
+  ok('기기 설정 따라: 기기 색이 바뀌면 호차 음영도 바로', l4 < 90 && l5 === l1, [l4, l5]);
   await p.emulateMedia({ media: 'print', colorScheme: 'dark' }); await p.waitForTimeout(100);
   var pr = await p.evaluate(function () { return getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(); });
   ok('인쇄할 때는 늘 밝게(글자 어두운 색)', /^#1/i.test(pr), pr);

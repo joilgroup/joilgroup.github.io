@@ -18,6 +18,9 @@
 
   --accent: var(--orange);
   --accent-ink: #FFFFFF;
+  /* 배차 표 음영: 호차별 --ts · 탭별 --ks (어둡게 값은 맨 아래 다크 모드 칸) */
+  --ts0: #DCEBFA; --ts1: #E3F2DA; --ts2: #F6E1EC; --ts3: #E6E0F7; --ts4: #DDF1EF; --ts5: #F9E5D6; --ts6: #E9EEF3; --ts7: #EAF4D3; --ts8: #F3DDDD; --ts9: #DDE7F0;
+  --ks0: #E3EEF9; --ks1: #FBE6D4; --ks2: #E6F1DC; --ks3: #EFE3F6; --ks4: #FCF1C9; --ks5: #DDF0EE;
   --on-ink: #FFFFFF; /* --ink 배경 위 글자 (다크 모드에선 어둡게) */
   --focus: rgba(240, 122, 34, .28);
 
@@ -2024,6 +2027,8 @@ html[data-dense="1"] .input { padding-top: 7px; padding-bottom: 7px; }
 @media screen {
 html[data-theme="dark"] {
   color-scheme: dark;
+  --ts0: #223344; --ts1: #303E28; --ts2: #3F2734; --ts3: #2D2541; --ts4: #293D3B; --ts5: #443122; --ts6: #2C333A; --ts7: #384125; --ts8: #3E2828; --ts9: #2A333C;
+  --ks0: #273644; --ks1: #47311F; --ks2: #2F3D25; --ks3: #3A2944; --ks4: #4A4021; --ks5: #2A403E;
   --bg: #151310; --bg-2: #1D1A16; --panel: #211E1A; --panel-2: #2A2621;
   --ink: #EFE9DF; --ink-2: #D5CDBF; --muted: #A2998B; --line: #39342D; --line-strong: #4C463D;
   --red: #F0644B; --orange: #F5893A; --yellow: #F6C94B; --green: #62BC77; --cyan: #3DB2C6;

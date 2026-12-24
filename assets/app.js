@@ -408,7 +408,7 @@
     if (u.font && u.font !== 'm') d.setAttribute('data-font', u.font); else d.removeAttribute('data-font');
     if (u.dense) d.setAttribute('data-dense', '1'); else d.removeAttribute('data-dense');
   }
-  function uiSet(k, v) { var u = uiGet(); u[k] = v; try { localStorage.setItem(UI_KEY, JSON.stringify(u)); } catch (e) { /* 저장 못 해도 지금 화면엔 적용 */ } uiApply(u); if (k === 'theme' && state.view === 'dispatch' && $('.dp-table')) { try { drawDispDay(true); } catch (e) { /* 다음에 그릴 때 바뀜 */ } } } // 호차 음영은 JS 가 칠해서 다시 그려야 바뀜
+  function uiSet(k, v) { var u = uiGet(); u[k] = v; try { localStorage.setItem(UI_KEY, JSON.stringify(u)); } catch (e) { /* 저장 못 해도 지금 화면엔 적용 */ } uiApply(u); }
   (function () { if (!window.matchMedia) return; var mq = matchMedia('(prefers-color-scheme: dark)'), f = function () { if (uiGet().theme === 'auto') uiApply(); }; if (mq.addEventListener) mq.addEventListener('change', f); else if (mq.addListener) mq.addListener(f); })();
   uiApply();
   var UI_OPTS = [['theme', '화면 색', [['light', '☀ 밝게'], ['dark', '🌙 어둡게'], ['auto', '💻 기기 설정 따라']], 'light'],
@@ -9128,12 +9128,9 @@
   /** 마감 코드: 2026-10-12부자재[인천]1호차 */
   function dispCode(D, date, from, no) { return date + dispPrefix(D, from) + no + '호차'; }
   /** 오더 표 호차별 음영 (노란색은 '미배정'용이라 뺐어요) */
-  var TRUCK_SHADES = ['#DCEBFA', '#E3F2DA', '#F6E1EC', '#E6E0F7', '#DDF1EF', '#F9E5D6', '#E9EEF3', '#EAF4D3', '#F3DDDD', '#DDE7F0'];
-  var KIND_SHADES = ['#E3EEF9', '#FBE6D4', '#E6F1DC', '#EFE3F6', '#FCF1C9', '#DDF0EE'];
-  var TRUCK_SHADES_DK = ['#223344', '#303E28', '#3F2734', '#2D2541', '#293D3B', '#443122', '#2C333A', '#384125', '#3E2828', '#2A333C'], KIND_SHADES_DK = ['#273644', '#47311F', '#2F3D25', '#3A2944', '#4A4021', '#2A403E']; // 다크 모드용 (밝은 음영 + 밝은 글자면 안 보여서)
-  function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
-  function truckShade(t) { var l = isDark() ? TRUCK_SHADES_DK : TRUCK_SHADES; return l[(Number(t) - 1) % l.length]; }
-  function kindShade(k) { if (!k || k === '부자재') return ''; var h = 0; for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0; return (isDark() ? KIND_SHADES_DK : KIND_SHADES)[h % KIND_SHADES.length]; }
+  // 호차·탭 음영은 style.css 의 --ts0~9·--ks0~5 (밝게·어둡게 값이 따로) — 색을 여기서 칠하면 화면 색을 바꿔도 표를 다시 그릴 때까지 안 바뀌어요
+  function truckShade(t) { return 'var(--ts' + (Number(t) - 1) % 10 + ')'; }
+  function kindShade(k) { if (!k || k === '부자재') return ''; var h = 0; for (var i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0; return 'var(--ks' + h % 6 + ')'; }
   var DISP_EXTRA = [['wait', '대기료'], ['support', '운송료지원']];
   function dispMini(t) { return t.status === '정보넘김' || t.status === '회차'; }
   function statusSelect(D, no, t) {
