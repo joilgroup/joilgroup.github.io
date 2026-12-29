@@ -8892,11 +8892,6 @@
   }
   /** 오더 고치기: 번들·무게 같은 값만 바꾸기 (호차·순서는 그대로) */
   var ORDER_EDIT = [['bundle', '번들 (패키지면 예: 10패키지)'], ['kg', '무게(kg)'], ['item', 'Item'], ['fc', '센터명'], ['addr', '주소'], ['hours', '상하차 가능시간'], ['dock', 'FC 배정도크'], ['m1', '하차지 담당자 연락처1'], ['m2', '하차지 담당자 연락처2'], ['m3', '하차지 담당자 연락처3']];
-  /** src호차 뒤 번호를 하나씩 밀어 src+1 자리를 비워요 (차량정보·링크는 각 호차를 따라감) */
-  function dispShiftAfter(D, src) {
-    D.orders.forEach(function (o) { if (o.truck !== '' && o.truck != null && o.truck > src) o.truck += 1; });
-    D.trucks.forEach(function (t) { if (t.no > src) t.no += 1; });
-  }
   /** 호차 메뉴 → 오더수정: 이 호차 오더들의 센터명·주소·번들·무게·하차지 담당자 연락처를 한 화면에서 (오더 표에도 같이 반영) */
   var TRUCK_EDIT = [['fc', '센터명', 120], ['addr', '주소', 0], ['bundle', '번들', 80], ['kg', '무게(kg)', 90], ['m1', '담당자 연락처1', 140], ['m2', '담당자 연락처2', 140], ['m3', '담당자 연락처3', 140]];
   function openTruckOrderEdit(D, no) {
@@ -8921,13 +8916,14 @@
         };
       } });
   }
-  /** 호차 메뉴 → 오더변경: 착지를 골라 다른 호차로 옮기거나 새 호차(바로 뒤 번호)로 떼어내기 */
+  /** 호차 메뉴 → 오더변경: 착지를 골라 다른 호차로 옮기거나, 맨 마지막 새 호차로 떼어내거나, 호차 없는 상태로 되돌리기
+      (이미 짠 호차 번호는 안 바꿔요 — 번호가 밀리면 벌써 보낸 문자의 호차와 달라져서) */
   function openTruckMove(D, no, done) {
     var stops = truckStops(D, no); if (!stops.length) return;
-    var others = dispTrucks(D).filter(function (n) { return n !== no; });
+    var all = dispTrucks(D), others = all.filter(function (n) { return n !== no; }), last = Math.max.apply(null, all) + 1;
     modal({ eyebrow: D.tab + ' · ' + D.date + ' · ' + no + '호차', title: '오더변경',
       body: '<p class="muted small" style="margin:0 0 10px">옮길 착지를 고르세요.</p>' + stops.map(function (s, i) { return '<label class="dp-ask-i"><input type="checkbox" data-mv="' + i + '"> <b>' + esc(s.fc) + '</b> <span class="muted small">' + won(s.b) + '번들 · ' + won(s.kg) + 'kg</span></label>'; }).join('') +
-        '<div class="field" style="margin-top:12px"><label>어디로</label><select class="input" id="mvTo"><option value="new">새 호차로 떼어내기 (' + (no + 1) + '호차로 끼워넣고 뒤 호차는 하나씩 밀기)</option>' + others.map(function (n) { var t = truckInfo(D, n), b = 0; truckStops(D, n).forEach(function (x) { b += x.b; }); return '<option value="' + n + '">' + n + '호차로 옮기기 (지금 ' + won(b) + '번들' + (t.car ? ' · ' + esc(t.car) : '') + ')</option>'; }).join('') + '</select></div>',
+        '<div class="field" style="margin-top:12px"><label>어디로</label><select class="input" id="mvTo"><option value="new">맨 마지막에 새 호차로 추가 (' + last + '호차 · 다른 호차 번호는 그대로)</option><option value="none">호차 없는 상태로 되돌리기 (미배정)</option>' + others.map(function (n) { var t = truckInfo(D, n), b = 0; truckStops(D, n).forEach(function (x) { b += x.b; }); return '<option value="' + n + '">' + n + '호차로 옮기기 (지금 ' + won(b) + '번들' + (t.car ? ' · ' + esc(t.car) : '') + ')</option>'; }).join('') + '</select></div>',
       foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="mvOk">옮기기</button>',
       onMount: function (m, close) {
         $('#mvOk', m).onclick = function () {
@@ -8935,10 +8931,11 @@
           var to = $('#mvTo', m).value, os = pick.reduce(function (a, s) { return a.concat(s.rows); }, []);
           if (to === 'new') {
             if (pick.length === stops.length) return toast('모든 착지를 떼어내면 호차가 그대로예요. 일부만 고르세요.', 'err');
-            var sent = D.trucks.filter(function (t) { return t.no > no && dispTrucks(D).indexOf(t.no) !== -1 && t.status === '정보넘김'; }).map(function (t) { return t.no + '호차'; });
-            if (sent.length && !confirm('정보넘김인 ' + sent.join(', ') + '도 번호가 하나씩 밀려요. 계속할까요?')) return;
-            dispShiftAfter(D, no); os.forEach(function (o) { o.truck = no + 1; });
-            toast(pick.length + '곳을 ' + (no + 1) + '호차로 떼어냈어요.');
+            var nn = Math.max.apply(null, dispTrucks(D)) + 1; os.forEach(function (o) { o.truck = nn; });
+            toast(pick.length + '곳을 ' + nn + '호차로 떼어냈어요. 다른 호차 번호는 그대로예요.');
+          } else if (to === 'none') {
+            if (pick.length === stops.length && !confirm(no + '호차의 착지를 모두 빼면 ' + no + '호차가 없어지고 넣어 둔 차량정보·기사 링크도 지워져요. 계속할까요?')) return;
+            os.forEach(function (o) { o.truck = ''; }); toast(pick.length + '곳을 호차 없는 상태로 되돌렸어요.');
           } else { var n = Number(to); os.forEach(function (o) { o.truck = n; }); toast(pick.length + '곳을 ' + n + '호차로 옮겼어요.'); }
           close(); done();
         };
@@ -9510,15 +9507,7 @@
       D.orders.sort(function (a, b) { return a.seq - b.seq; }); st.sel = {}; redraw(); toast(groups.length + '대를 새 호차로 묶었어요.');
     };
     $('#dpGroup').onclick = function () {
-      var l = picked(); if (!l.length) return; var n = Math.max.apply(null, [0].concat(trucks)) + 1;
-      // 한 호차에서 일부만 떼어내면 바로 뒤 번호로 끼워넣고, 뒤 호차들은 하나씩 밀어요 (차량정보·상태·기사링크는 각 호차를 따라감)
-      var src = l[0].truck, same = src !== '' && src != null && l.every(function (o) { return o.truck === src; }), rest = same && orders.some(function (o) { return o.truck === src && !st.sel[o.id]; });
-      if (rest && trucks.some(function (x) { return x > src; })) {
-        var sent = D.trucks.filter(function (t) { return t.no > src && trucks.indexOf(t.no) !== -1 && t.status === '정보넘김'; }).map(function (t) { return t.no + '호차'; });
-        if (sent.length && !confirm('정보넘김인 ' + sent.join(', ') + '도 번호가 하나씩 밀려요. 계속할까요?\n(기사 링크는 그대로 작동해요)')) return;
-        dispShiftAfter(D, src);
-        n = src + 1;
-      }
+      var l = picked(); if (!l.length) return; var n = Math.max.apply(null, [0].concat(dispTrucks(D))) + 1; // 늘 맨 마지막 번호 (이미 짠 호차 번호는 안 밀어요)
       l.forEach(function (o) { o.truck = n; }); st.sel = {}; redraw();
     };
     $('#dpTo').onchange = function () { var v = Number(this.value); if (!v) return; var l = picked(); if (!l.length) { this.value = ''; return; } l.forEach(function (o) { o.truck = v; }); st.sel = {}; redraw(); };
@@ -11202,8 +11191,8 @@
     if (hq) sec.push(['dispatch', '배차시트', [
       '<b>날짜 변경</b>: "이 오더는 내일로" 같은 요청은 오더 표에서 체크하고 <b>날짜 변경</b>을 누르거나, 호차 줄 오른쪽 클릭(⋯) 메뉴의 <b>날짜 변경</b>으로 호차 전체를 옮겨요. 같은 탭의 고른 날짜로 옮겨지고 호차 묶음은 풀려요.',
       '<b>하차지 주소록</b>: 센터 코드(Sap Code)·센터명·주소를 엑셀에서 복사해 붙여넣어 등록해요(FC도크 일반 / 장갑 따로). 오더의 도착지 코드로 찾아서(없으면 센터명) 오더 주소가 다르면 오더 표 주소 아래에 "⚠ 주소록과 다름"을 띄워요. 띄어쓰기·괄호·도크 표기 차이는 무시하고, 층이나 A동처럼 양쪽에 적힌 층·동이 다르면 경고해요. Item에 "장갑"이 들어간 오더는 장갑 목록으로 비교해요.',
-      '<b>✨ AI 한번에 짜기</b>: 호차가 안 정해진 오더 전체를 한 번에 짜서 보여줘요(가까운 착지끼리 차례로 합치기). 하차지가 서로 가까우면(5km, 같은 구·시 10km) 한 대에 4곳까지 묶어요. 호차마다 지도를 보고 ▲▼로 순서를 바꾸거나 ✕로 착지를 뺄 수 있어요. 뺀 착지는 [자동 / 새 호차 혼자 / 새 N에 넣기] 중 골라 [빠진 착지 다시 짜기]를 누르면 반영돼요(뺀 호차로는 다시 안 들어가요). [모두 적용]을 눌러야 실제 호차가 생겨요.',
-      '<b>✨ AI 도움</b>: 호차가 안 정해진 오더를 한 대씩 추천해요. 상차지가 같은 착지끼리, 한 대에 3곳까지, 합칠 때는 16번들(11톤)까지(17~18번들 착지는 혼자 한 대, 18번들 넘으면 오더 단위로 나눠 여러 대), 착지끼리 직선 5km(같은 시·군이면 10km) 이내이거나 가는 길 위에 있는 곳만 묶어요. 같이 묶을 곳이 없는 착지(혼자 가야 하는 곳)를 먼저 추천하고, 추천 창의 지도를 보며 ▲▼로 하차 순서를 바꿀 수 있어요. 차량 대수가 줄고 운임이 싼 쪽(단가표 기준)과 지난 2달 같이 보낸 조합을 먼저 추천해요. [수락]하면 새 호차로 묶이고, [다른 추천]으로 다음 후보를 볼 수 있어요.',
+      '<b>✨ AI 한번에 짜기</b>: 호차가 안 정해진 오더 전체를 한 번에 짜서 보여줘요(가까운 착지끼리 합치고, 대수를 가장 적게). 한 대에 18번들까지, 3.9 제품이 있으면 16번들까지예요. 여러 대로 나눌 때는 고르게 나눠요(46번들 → 16·16·14). 하차지가 서로 가까우면(5km, 같은 구·시 10km) 한 대에 4곳까지 묶어요. 호차마다 지도를 보고 ▲▼로 순서를 바꾸거나 ✕로 착지를 뺄 수 있어요. 뺀 착지는 [자동 / 새 호차 혼자 / 새 N에 넣기] 중 골라 [빠진 착지 다시 짜기]를 누르면 반영돼요(뺀 호차로는 다시 안 들어가요). [모두 적용]을 눌러야 실제 호차가 생겨요.',
+      '<b>✨ AI 도움</b>: 호차가 안 정해진 오더를 한 대씩 추천해요. 상차지가 같은 착지끼리, 한 대에 3곳까지, 한 대에 18번들까지(3.9 제품이 있으면 16번들까지 · 넘는 착지는 오더 단위로 고르게 나눠 여러 대), 착지끼리 직선 5km(같은 시·군이면 10km) 이내인 곳만 묶어요. 가는 길에 있어도 서로 멀면 안 묶어요. 같이 묶을 곳이 없는 착지(혼자 가야 하는 곳)를 먼저 추천하고, 추천 창의 지도를 보며 ▲▼로 하차 순서를 바꿀 수 있어요. 차량 대수가 줄고 운임이 싼 쪽(단가표 기준)과 지난 2달 같이 보낸 조합을 먼저 추천해요. [수락]하면 새 호차로 묶이고, [다른 추천]으로 다음 후보를 볼 수 있어요.',
       '<b>탭</b>(예: 부자재-인천, 컬리-평택, 부자재-평택(보스턴))마다 따로 붙여넣고 따로 호차를 짜요. 호차 번호·차량정보도 탭별이고, 아래 호차 목록에는 탭별로 나뉘어 모두 보여요. 그날 오더가 있는 탭만 보이고, 나머지는 "다른 탭 열기"에서 골라요. <b>탭 관리</b>에서 탭 추가·이름·문자 머리말·순서·숨기기를 해요.',
       '<b>① 오더 붙여넣기</b>: 동방 엑셀(팀즈)에서 C열(출발센터)부터 AF열까지 데이터 줄만 복사해 붙여넣으면 납품일자별로 나눠 저장돼요. 빈 칸이 있어도 괜찮고, 제목 줄을 같이 복사해도 알아서 맞춰요. 이미 가져온 줄은 건너뛰어요.',
       '<b>② 호차 묶기</b>: 같이 갈 오더를 체크하고 "새 호차로 묶기"를 누르거나 호차 칸에 번호를 넣어요. 다른 지역도 같은 호차면 하차지1·2로 나뉘고, 줄을 끌어서 하차 순서를 바꿀 수 있어요.',

@@ -103,11 +103,15 @@
   function destDiffCount(orders) { if (isPartner() || !myDests().length) return 0; return orders.filter(function (o) { var e = destOf(o); return e && e.addr && !destSame(e.addr, o.d.addr); }).length; }
   /* ── AI 도움: 호차 안 정해진 오더를 한 대씩 추천 (규칙 + 지난 배차 기록, 데이터는 밖으로 안 나가요) ──
      · 상차지(출발센터)가 같은 착지끼리만, 한 대에 착지 3곳까지
-     · 합칠 때는 16번들(11톤)까지 · 한 착지가 17~18번들이면 그 착지만 한 대 · 18번들 넘는 착지는 오더 단위로 여러 대
-     · 가까움: 착지끼리 직선 5km 이내, 같은 시·군이면 10km 이내, 또는 가는 길 위(돌아가는 거리 3km·5% 이내)
-     · 먼저: 누가 봐도 혼자 가야 하는 착지(18번들 초과 → 17~18번들 → 같이 묶을 착지가 없는 곳) → 그다음 상차지에서 먼 곳
+     · 한 대에 18번들까지(3.9 제품이 있으면 부피가 커서 16번들까지) · 넘는 착지는 오더 단위로 여러 대
+     · 대수를 가장 적게(18 → 1대, 36 → 18·18) · 여러 대면 고르게(46 → 18·18·10 말고 16·16·14)
+     · 가까움: 착지끼리 직선 5km 이내, 같은 시·군이면 10km 이내만 (가는 길 위라도 멀면 안 묶어요 — 사용자 결정 2026-12-29)
+     · 먼저: 누가 봐도 혼자 가야 하는 착지(한 대를 넘는 곳 → 같이 묶을 착지가 없는 곳) → 그다음 상차지에서 먼 곳
      · 고르는 기준: 차량 대수 최소 → 운임 최소(단가표 있으면) → 지난 2달 같이 보낸 조합 */
-  var ADV_MIX = 16, ADV_ONE = 18, ADV_KG = 10000, ADV_STOPS = 3, ADV_KM = 5, ADV_KM_REG = 10;
+  var ADV_BIG = 16, ADV_ONE = 18, ADV_KG = 10000, ADV_STOPS = 3, ADV_KM = 5, ADV_KM_REG = 10;
+  function advBig(o) { return /(^|[^\d.])3\.9(?!\d)/.test(String(o.d.item || '')); } // 3.9 제품: 10.2m 차에도 18번들이 안 들어감
+  function advCapB(os) { return os.some(advBig) ? ADV_BIG : ADV_ONE; }
+  function advOs(ss) { return ss.reduce(function (a, s) { return a.concat(s.os); }, []); }
   function advEnsureGeo(addrs) {
     var st = dispState(), miss = addrs.map(geoKey).filter(function (a, i, arr) { return a && !(a in st.geo) && arr.indexOf(a) === i; });
     if (!miss.length) return Promise.resolve();
@@ -156,10 +160,10 @@
     var best = null, perm = function (arr, k) { if (k === arr.length) { var d = 0, cur = o; arr.forEach(function (s) { d += hav(cur, s.g); cur = s.g; }); if (!best || d < best.km) best = { order: arr.slice(), km: d }; return; } for (var i = k; i < arr.length; i++) { var t = arr[k]; arr[k] = arr[i]; arr[i] = t; perm(arr, k + 1); arr[i] = arr[k]; arr[k] = t; } };
     perm(ss.slice(), 0);
     if (ss.length < 2) return { order: best.order, km: best.km, fit: true, why: '' };
-    var far = Math.max.apply(null, ss.map(function (s) { return hav(o, s.g); })), maxPair = 0;
+    var maxPair = 0;
     for (var i = 0; i < ss.length; i++) for (var j = i + 1; j < ss.length; j++) maxPair = Math.max(maxPair, hav(ss[i].g, ss[j].g));
-    var sameReg = ss.every(function (s) { return s.reg === ss[0].reg; }), aligned = best.km - far <= Math.max(3, far * 0.05);
-    var why = maxPair <= ADV_KM ? '착지끼리 ' + Math.round(maxPair) + 'km' : sameReg && maxPair <= ADV_KM_REG ? '같은 지역 ' + ss[0].reg + ' · 착지끼리 ' + Math.round(maxPair) + 'km' : aligned ? '가는 길 위에 있음 (돌아가는 거리 ' + Math.round(best.km - far) + 'km)' : '';
+    var sameReg = ss.every(function (s) { return s.reg === ss[0].reg; });
+    var why = maxPair <= ADV_KM ? '착지끼리 ' + Math.round(maxPair) + 'km' : sameReg && maxPair <= ADV_KM_REG ? '같은 지역 ' + ss[0].reg + ' · 착지끼리 ' + Math.round(maxPair) + 'km' : '';
     return { order: best.order, km: best.km, fit: !!why, why: why };
   }
   function advCost(D, os) {
@@ -170,27 +174,26 @@
   /** 다음 추천 후보들 (좋은 순) */
   function advSuggest(D, hist) {
     var all = advStops(D); if (!all.length) return [];
-    // 먼저 할 것: 18번들 넘는 착지 → 17~18번들 착지 → 상차지에서 가장 먼 착지(좌표 없으면 번들 많은 순)
+    // 먼저 할 것: 한 대를 넘는 착지 → 혼자 갈 착지 → 상차지에서 가장 먼 착지(좌표 없으면 번들 많은 순)
     var far = function (s) { return s.g && s.o ? hav(s.o, s.g) : -1; };
     // 같이 묶을 수 있는 착지가 하나라도 있는지 (없으면 누가 봐도 혼자)
-    var pairOk = function (a, b) { return a.from === b.from && a.b + b.b <= ADV_MIX && a.kg + b.kg <= ADV_KG && advRoute([a, b]).fit; };
-    all.forEach(function (s) { s.solo = s.b > ADV_MIX || !all.some(function (x) { return x !== s && pairOk(s, x); }); });
-    var seed = all.slice().sort(function (a, b) { return (b.b > ADV_ONE) - (a.b > ADV_ONE) || (b.b > ADV_MIX) - (a.b > ADV_MIX) || b.solo - a.solo || far(b) - far(a) || b.b - a.b; })[0];
-    var why0 = seed.b > ADV_ONE ? seed.fc + ' ' + won(seed.b) + '번들 → 한 대(최대 ' + ADV_ONE + ')에 안 들어가서 오더 단위로 나눠요' : seed.b > ADV_MIX ? seed.fc + ' ' + won(seed.b) + '번들 → 이 착지만 한 대' : seed.solo ? seed.fc + ' → 같이 묶을 착지가 없어요 (5km, 같은 지역 10km 안에 16번들까지 실을 곳 없음)' : far(seed) >= 0 ? '상차지에서 가장 먼 착지(' + seed.fc + ', 직선 ' + Math.round(far(seed)) + 'km)부터' : '번들이 가장 많은 착지(' + seed.fc + ')부터';
-    if (seed.b > ADV_ONE) {
-      // 오더는 나누지 않고, 오더 단위로 여러 대에 나눠 담기 (큰 오더부터)
-      var bins = [], os = seed.os.slice().sort(function (a, b) { return dispOrderB(b) - dispOrderB(a); });
-      [ADV_MIX, ADV_ONE].some(function (cap) { bins = []; os.forEach(function (o) { var ob = dispOrderB(o), bin = bins.filter(function (x) { return x.b + ob <= cap; })[0]; if (!bin) { bin = { b: 0, os: [] }; bins.push(bin); } bin.b += ob; bin.os.push(o); }); return bins.length <= Math.ceil(seed.b / ADV_ONE); });
-      return [{ trucks: bins.map(function (x) { var s = Object.assign({}, seed, { os: x.os, b: dispBundles(x.os), kg: x.os.reduce(function (a, o) { return a + dispNum(o.d.kg); }, 0) }); return { stops: [s], route: advRoute([s]) }; }), why: [why0].concat(bins.some(function (x) { return x.b > ADV_ONE; }) ? ['⚠️ 한 오더가 ' + ADV_ONE + '번들을 넘어요. 오더 내용을 확인하세요.'] : []) }];
+    var pairOk = function (a, b) { return a.from === b.from && a.b + b.b <= advCapB(a.os.concat(b.os)) && a.kg + b.kg <= ADV_KG && advRoute([a, b]).fit; };
+    all.forEach(function (s) { s.over = s.b > advCapB(s.os); s.solo = s.over || !all.some(function (x) { return x !== s && pairOk(s, x); }); });
+    var seed = all.slice().sort(function (a, b) { return b.over - a.over || b.solo - a.solo || far(b) - far(a) || b.b - a.b; })[0];
+    var cap0 = advCapB(seed.os), capTx = cap0 + '번들' + (cap0 === ADV_BIG ? ' · 3.9 제품' : '');
+    var why0 = seed.over ? seed.fc + ' ' + won(seed.b) + '번들 → 한 대(최대 ' + capTx + ')에 안 들어가서 오더 단위로 고르게 나눠요' : seed.solo ? seed.fc + ' → 같이 묶을 착지가 없어요 (5km, 같은 지역 10km 안에 ' + capTx + '까지 실을 곳 없음)' : far(seed) >= 0 ? '상차지에서 가장 먼 착지(' + seed.fc + ', 직선 ' + Math.round(far(seed)) + 'km)부터' : '번들이 가장 많은 착지(' + seed.fc + ')부터';
+    if (seed.over) { // 오더는 나누지 않고, 오더 단위로 여러 대에
+      var bins = advSplitBig(seed);
+      return [{ trucks: bins.map(function (x) { return { stops: [x], route: advRoute([x]) }; }), why: [why0].concat(bins.some(function (x) { return x.b > advCapB(x.os); }) ? ['⚠️ 한 오더가 한 대(' + capTx + ')를 넘어요. 오더 내용을 확인하세요.'] : []) }];
     }
     var alone = { trucks: [{ stops: [seed], route: advRoute([seed]) }], why: [why0], score: 0 }, cands = [alone];
-    if (seed.b <= ADV_MIX && !seed.solo) {
-      var others = all.filter(function (s) { return s !== seed && s.from === seed.from && s.b <= ADV_MIX; }), combos = [];
+    if (!seed.solo) {
+      var others = all.filter(function (s) { return s !== seed && s.from === seed.from && !s.over; }), combos = [];
       others.forEach(function (a, i) { combos.push([seed, a]); others.slice(i + 1).forEach(function (b) { combos.push([seed, a, b]); }); });
       var costOf = function (ss) { return advCost(D, ss.reduce(function (a, s) { return a.concat(s.os); }, [])); };
       var aloneCost = {}; [seed].concat(others).forEach(function (s) { aloneCost[s.key] = costOf([s]); });
       combos.forEach(function (ss) {
-        var b = ss.reduce(function (a, s) { return a + s.b; }, 0), kg = ss.reduce(function (a, s) { return a + s.kg; }, 0); if (b > ADV_MIX || kg > ADV_KG || !advCapOk(ss)) return;
+        var b = ss.reduce(function (a, s) { return a + s.b; }, 0), kg = ss.reduce(function (a, s) { return a + s.kg; }, 0); if (b > advCapB(advOs(ss)) || kg > ADV_KG || !advCapOk(ss)) return;
         var r = advRoute(ss); if (!r.fit) return;
         var h = 0; for (var i = 0; i < ss.length; i++) for (var j = i + 1; j < ss.length; j++) ss[i].fcs.forEach(function (x) { ss[j].fcs.forEach(function (y) { h += hist[[x, y].sort().join('|')] || 0; }); });
         var gap = 0; for (var i2 = 0; i2 < ss.length; i2++) for (var j2 = i2 + 1; j2 < ss.length; j2++) if (ss[i2].g && ss[j2].g) gap = Math.max(gap, hav(ss[i2].g, ss[j2].g));
@@ -212,7 +215,7 @@
     Promise.all([advEnsureGeo(addrs), advHistory(D).catch(function () { return {}; }), loadDispRates()]).then(function (z) {
       var hist = z[1] || {}, list = advSuggest(D, hist), at = 0; if (!list.length) return;
       // 전체를 한 번에 짰을 때 이 착지가 들어가는 묶음을 1순위로 (하나씩 고르다 좋은 묶음이 깨지지 않게)
-      if (list.seed && list.seed.b <= ADV_MIX) {
+      if (list.seed && !list.seed.over) {
         var pc = advPlanAll(D, hist).filter(function (c) { return c.sites.some(function (x) { return x.key === list.seed.key; }); })[0];
         if (pc && pc.sites.length > 1) {
           var w0 = list.why0, keyOf = function (ss) { return ss.map(function (x) { return x.key; }).sort().join('&'); }, pr = advRoute(pc.sites);
@@ -259,11 +262,42 @@
     for (var i = 0; i < ss.length; i++) for (var j = i + 1; j < ss.length; j++) mp = Math.max(mp, hav(ss[i].g, ss[j].g));
     return mp <= ADV_KM || (reg && mp <= ADV_KM_REG);
   }
-  /** 18번들 넘는 착지 → 오더 단위로 여러 대 (큰 오더부터, 16 → 안 되면 18까지) */
+  /** 짐(units: {b, big})을 k대에 고르게 나눠 담기 → 짐 번호 묶음 k개 (한 대 18, 3.9 제품이 있으면 16까지 · 안 되면 null)
+      큰 짐부터 가장 빈 차에 넣어 보며 번들 제곱합이 가장 작은 것 — 너무 많으면(4만 번) 그때까지 찾은 것 */
+  function advPack(units, k) {
+    var ix = units.map(function (u, i) { return i; }).sort(function (a, b) { return units[b].b - units[a].b; }), bins = [], best = null, tries = 0;
+    for (var i = 0; i < k; i++) bins.push({ b: 0, big: 0, l: [] });
+    var tot = units.reduce(function (a, u) { return a + u.b; }, 0), q = Math.floor(tot / k), r = tot - q * k, floor = tot % 1 ? 0 : (k - r) * q * q + r * (q + 1) * (q + 1); // 더 고를 수 없는 값
+    var go = function (n) {
+      if (tries++ > 40000 || (best && best.v <= floor)) return;
+      if (n === ix.length) { var v = bins.reduce(function (a, x) { return a + x.b * x.b; }, 0); if (!best || v < best.v) best = { v: v, l: bins.map(function (x) { return x.l.slice(); }) }; return; }
+      var u = units[ix[n]], seen = {};
+      bins.slice().sort(function (a, b) { return a.b - b.b; }).forEach(function (x) {
+        var sk = x.b + '|' + (x.big ? 1 : 0); if (seen[sk] || x.b + u.b > (x.big || u.big ? ADV_BIG : ADV_ONE)) return; seen[sk] = 1;
+        x.b += u.b; x.big += u.big ? 1 : 0; x.l.push(ix[n]); go(n + 1); x.l.pop(); x.big -= u.big ? 1 : 0; x.b -= u.b;
+      });
+    };
+    go(0); return best && best.l.filter(function (l) { return l.length; });
+  }
+  /** 착지의 일부 오더만 담은 착지 (한 대를 넘어서 나눈 곳 · root = 원래 착지) */
+  function advPart(root, os, ban) {
+    return Object.assign({}, root, { key: root.key + '#' + os.map(function (o) { return o.id; }).sort().join(','), root: root, ban: ban, os: os, b: dispBundles(os), kg: os.reduce(function (a, o) { return a + dispNum(o.d.kg); }, 0) });
+  }
+  /** 한 대를 넘는 착지 → 오더 단위로 가장 적은 대수에 고르게 (혼자서 한 대를 넘는 오더는 그 오더만 한 대) */
   function advSplitBig(site) {
-    var bins = [], os = site.os.slice().sort(function (a, b) { return dispOrderB(b) - dispOrderB(a); });
-    [ADV_MIX, ADV_ONE].some(function (cap) { bins = []; os.forEach(function (o) { var ob = dispOrderB(o), bin = bins.filter(function (x) { return x.b + ob <= cap; })[0]; if (!bin) { bin = { b: 0, os: [] }; bins.push(bin); } bin.b += ob; bin.os.push(o); }); return bins.length <= Math.ceil(site.b / ADV_ONE); });
-    return bins.map(function (x, i) { return Object.assign({}, site, { key: site.key + '#' + i, os: x.os, b: dispBundles(x.os), kg: x.os.reduce(function (a, o) { return a + dispNum(o.d.kg); }, 0) }); });
+    var one = [], rest = [], out = null; site.os.forEach(function (o) { (dispOrderB(o) > advCapB([o]) ? one : rest).push(o); });
+    var us = rest.map(function (o) { return { b: dispOrderB(o), big: advBig(o) }; }), sum = us.reduce(function (a, u) { return a + u.b; }, 0);
+    for (var k = Math.max(1, Math.ceil(sum / ADV_ONE)); rest.length && !out && k <= rest.length; k++) out = advPack(us, k);
+    return one.map(function (o) { return advPart(site, [o]); }).concat((out || []).map(function (l) { return advPart(site, l.map(function (i) { return rest[i]; })); }));
+  }
+  /** 나눴던 같은 착지가 한 대에 다시 모이면 한 곳으로 */
+  function advJoin(ss) {
+    var out = [];
+    ss.forEach(function (s) {
+      var at = -1; if (s.root) out.forEach(function (x, i) { if (x.root === s.root) at = i; });
+      if (at === -1) out.push(s); else out[at] = advPart(s.root, out[at].os.concat(s.os), Object.assign({}, out[at].ban, s.ban));
+    });
+    return out;
   }
   var advCid = 0;
   function advCluster(sites, extra) { return Object.assign({ id: 'c' + (++advCid), sites: sites, ban: {} }, extra || {}); }
@@ -277,7 +311,7 @@
       if (A.fixed || B.fixed || (A.locked && B.locked)) return null;
       if (A.sites[0].from !== B.sites[0].from) return null;
       if (A.sites.some(function (s) { return s.ban && s.ban[B.id]; }) || B.sites.some(function (s) { return s.ban && s.ban[A.id]; })) return null;
-      var ss = A.sites.concat(B.sites); if (sum(ss, 'b') > ADV_MIX || sum(ss, 'kg') > ADV_KG || !advCapOk(ss)) return null;
+      var ss = advJoin(A.sites.concat(B.sites)); if (sum(ss, 'b') > advCapB(advOs(ss)) || sum(ss, 'kg') > ADV_KG || !advCapOk(ss)) return null;
       var r = advRoute(ss); if (!r.fit) return null;
       var gap = 0, allG = ss.every(function (s) { return s.g; });
       if (allG) { for (var i = 0; i < ss.length; i++) for (var j = i + 1; j < ss.length; j++) gap = Math.max(gap, hav(ss[i].g, ss[j].g)); } else gap = 6;
@@ -297,19 +331,77 @@
       if (A.locked) M.id = A.id; else if (B.locked) M.id = B.id; // 이미 있던 호차 이름 유지
       cs.splice(best.j, 1); cs.splice(best.i, 1, M);
     }
-    cs.forEach(function (c) { var r = advRoute(c.sites); if (!c.manual) c.sites = r.order; c.km = c.sites[0].o && c.sites.every(function (s) { return s.g; }) ? routeLen(c.sites[0].o, c.sites.map(function (s) { return s.g; })) : null; c.cost = costOf(c); c.b = sum(c.sites, 'b'); c.kg = sum(c.sites, 'kg'); });
-    // 보기 좋게: 상차지에서 먼 호차부터
+    return advFinish(D, cs);
+  }
+  /** 순서·거리·운임·번들 채우고, 보기 좋게 상차지에서 먼 호차부터 */
+  function advFinish(D, cs) {
+    var sum = function (ss, f) { return ss.reduce(function (a, s) { return a + s[f]; }, 0); };
+    cs.forEach(function (c) { var r = advRoute(c.sites); if (!c.manual) c.sites = r.order; c.km = c.sites[0].o && c.sites.every(function (s) { return s.g; }) ? routeLen(c.sites[0].o, c.sites.map(function (s) { return s.g; })) : null; c.cost = advCost(D, advOs(c.sites)); c.b = sum(c.sites, 'b'); c.kg = sum(c.sites, 'kg'); });
     var far = function (c) { return Math.max.apply(null, c.sites.map(function (s) { return s.g && s.o ? hav(s.o, s.g) : -1; })); };
     return cs.sort(function (a, b) { return (a.order != null && b.order != null) ? a.order - b.order : far(b) - far(a); });
   }
-  /** 처음 계획: 큰 착지는 나눠서 고정, 17~18번들은 혼자 고정, 나머지는 합치기 */
+  /** 짠 뒤 다듬기: ① 세 대를 두 대로 줄일 수 있으면 다시 담기 ② 17~18번들 호차는 옆 호차와 나눠 둘 다 16 이하로 (대수·운임은 안 늘 때만)
+      착지는 통째로 옮기고, 한 대를 넘어서 이미 나눈 착지만 오더 단위로 */
+  function advTune(D, cs) {
+    var memo = {}, sum = function (ss, f) { return ss.reduce(function (a, s) { return a + s[f]; }, 0); };
+    var look = function (ss) { // 이 착지들이 한 대로 되는지 + 운임·거리
+      var k = ss.map(function (s) { return s.key; }).sort().join('&'); if (k in memo) return memo[k];
+      var r = advCapOk(ss) ? advRoute(ss) : null, c = r && r.fit ? advCost(D, advOs(ss)) : null;
+      return (memo[k] = r && r.fit ? { ss: r.order, km: r.km || 0, cost: c ? c.total : null } : null);
+    };
+    var near = function (A, B) { return A.sites.some(function (a) { return B.sites.some(function (b) { return (a.root && a.root === b.root) || advRoute([a, b]).fit; }); }); };
+    /** 호차 여러 대의 짐을 두 대로 (한 대 max번들까지) — 되는 것 중 싼 것 → 고른 것 → 짧은 것 */
+    var two = function (list, max) {
+      var us = []; list.forEach(function (c) { c.sites.forEach(function (s) { if (s.root) s.os.forEach(function (o) { us.push(advPart(s.root, [o], s.ban)); }); else us.push(s); }); });
+      if (us.length < 2 || us.length > 13) return null;
+      var tot = sum(us, 'b'), best = null, oldCost = 0, oldKm = 0;
+      list.forEach(function (c) { var l = look(c.sites); if (!l || l.cost == null) oldCost = null; else if (oldCost != null) oldCost += l.cost; oldKm += l ? l.km : 0; });
+      for (var m = 1; m < 1 << (us.length - 1); m++) { // 마지막 짐은 늘 둘째 차 (같은 나누기를 두 번 안 보게)
+        var b1 = 0; for (var i = 0; i < us.length; i++) if (m >> i & 1) b1 += us[i].b;
+        if (b1 > max || tot - b1 > max) continue;
+        var g1 = us.filter(function (u, i) { return m >> i & 1; }), g2 = us.filter(function (u, i) { return !(m >> i & 1); });
+        if (b1 > advCapB(advOs(g1)) || tot - b1 > advCapB(advOs(g2)) || (g1.length > 1 && sum(g1, 'kg') > ADV_KG) || (g2.length > 1 && sum(g2, 'kg') > ADV_KG)) continue;
+        var x = look(advJoin(g1)), y = x && look(advJoin(g2)); if (!y) continue;
+        var cost = x.cost != null && y.cost != null ? x.cost + y.cost : null, km = x.km + y.km;
+        if (oldCost != null && cost != null && cost > oldCost) continue; // 단가표에 없는 톤수(14톤 등)는 운임으로 안 막음
+        if (list.length === 2 && km > oldKm + ADV_KM) continue; // 고르게 하려고 멀리 돌지는 않음
+        var v = [cost == null ? 1e12 : cost, b1 * b1 + (tot - b1) * (tot - b1), km];
+        if (!best || v[0] < best.v[0] || (v[0] === best.v[0] && (v[1] < best.v[1] || (v[1] === best.v[1] && v[2] < best.v[2])))) best = { v: v, l: [x.ss, y.ss] };
+      }
+      return best && best.l;
+    };
+    var swap = function (idx, l) { cs = cs.filter(function (c, i) { return idx.indexOf(i) === -1; }).concat(l.map(function (ss) { return advCluster(ss); })); };
+    var free = function (a, b) { return !a.fixed && !b.fixed && a.sites[0].from === b.sites[0].from; }, bOf = function (c) { return sum(c.sites, 'b'); };
+    var fewer = function () {
+      for (var i = 0; i < cs.length; i++) for (var j = i + 1; j < cs.length; j++) {
+        if (!free(cs[i], cs[j]) || bOf(cs[i]) + bOf(cs[j]) >= ADV_ONE * 2) continue;
+        for (var k = j + 1; k < cs.length; k++) {
+          if (!free(cs[i], cs[k]) || bOf(cs[i]) + bOf(cs[j]) + bOf(cs[k]) > ADV_ONE * 2) continue;
+          if (near(cs[i], cs[j]) + near(cs[i], cs[k]) + near(cs[j], cs[k]) < 1) continue;
+          var l = two([cs[i], cs[j], cs[k]], ADV_ONE); if (l) { swap([i, j, k], l); return true; }
+        }
+      }
+      return false;
+    };
+    var even = function () {
+      for (var i = 0; i < cs.length; i++) for (var j = 0; j < cs.length; j++) {
+        if (i === j || bOf(cs[i]) <= ADV_BIG || !free(cs[i], cs[j]) || bOf(cs[i]) + bOf(cs[j]) > ADV_BIG * 2 || !near(cs[i], cs[j])) continue;
+        var l = two([cs[i], cs[j]], ADV_BIG); if (l) { swap([i, j], l); return true; }
+      }
+      return false;
+    };
+    for (var g = 0; g < 50 && fewer(); g++); // eslint-disable-line no-empty
+    for (g = 0; g < 50 && even(); g++); // eslint-disable-line no-empty
+    return cs;
+  }
+  /** 처음 계획: 한 대를 넘는 착지는 고르게 나누고, 합칠 수 있는 것끼리 합친 뒤 다듬기 */
   function advPlanAll(D, hist) {
     var init = [];
     advStops(D).forEach(function (s) {
-      if (s.b > ADV_ONE) advSplitBig(s).forEach(function (x) { init.push(advCluster([x], { fixed: true })); });
-      else init.push(advCluster([s], { fixed: s.b > ADV_MIX }));
+      if (s.b > advCapB(s.os)) advSplitBig(s).forEach(function (x) { init.push(advCluster([x], { fixed: x.b > advCapB(x.os) })); });
+      else init.push(advCluster([s]));
     });
-    return advPlan(D, init, hist);
+    return advFinish(D, advTune(D, advPlan(D, init, hist)));
   }
   function openPlanAll(D, apply) {
     if (!advStops(D).length) { toast('호차가 안 정해진 오더가 없어요.'); return; }
@@ -329,7 +421,7 @@
             var head = '<p class="pa-sum">미배정 착지 <b>' + nSites + '곳</b> → <b>' + plan.length + '대</b>' + (money && tot ? ' · 예상 운임 ' + won(tot) + '원' + (totOk ? '' : ' (단가 없는 호차 제외)') : '') + '</p>' +
               (nog.length ? '<p class="err-text small" style="margin:0 0 8px">⚠ 지도 위치를 못 찾은 곳: ' + esc(nog.join(', ')) + ' — 거리 대신 같은 구·시로만 판단했어요.</p>' : '');
             var cards = plan.map(function (c, i) {
-              var warn = (c.b > ADV_ONE ? ' <span class="err-text">' + ADV_ONE + '번들 넘음</span>' : c.b > ADV_MIX && c.sites.length > 1 ? ' <span class="err-text">16번들 넘음</span>' : '') + (c.kg > ADV_KG && c.sites.length > 1 ? ' <span class="err-text">10톤 넘음</span>' : '') + (!advCapOk(c.sites) ? ' <span class="err-text">착지 ' + c.sites.length + '곳</span>' : '');
+              var warn = (advCapB(advOs(c.sites)) === ADV_BIG ? ' <span class="muted small">3.9 제품(최대 ' + ADV_BIG + ')</span>' : '') + (c.b > advCapB(advOs(c.sites)) ? ' <span class="err-text">' + advCapB(advOs(c.sites)) + '번들 넘음</span>' : '') + (c.kg > ADV_KG && c.sites.length > 1 ? ' <span class="err-text">10톤 넘음</span>' : '') + (!advCapOk(c.sites) ? ' <span class="err-text">착지 ' + c.sites.length + '곳</span>' : '');
               return '<div class="adv-truck' + (i === sel ? ' on' : '') + '" data-pat="' + i + '"><div class="adv-h"><b>' + label(i) + '</b> · ' + won(c.b) + '번들 · ' + won(c.kg) + 'kg · ' + esc(autoTon(c.kg, c.b)) + (c.km != null ? ' · 직선 ' + Math.round(c.km) + 'km' : '') + (money ? ' · ' + (c.cost ? won(c.cost.total) + '원' : '단가 없음') : '') + warn + '</div>' +
                 '<table class="data adv-tb"><tbody>' + c.sites.map(function (s, k) { return '<tr><td><span class="dp-sn">' + (k + 1) + '</span></td><td class="left"><b>' + esc(s.fc) + '</b>' + (s.g ? '' : ' <span class="err-text small">⚠위치</span>') + '<div class="small muted">' + esc(s.addr) + '</div></td><td class="num">' + won(s.b) + '번들</td><td class="num">' + won(s.kg) + 'kg</td><td class="adv-mv">' + (c.sites.length > 1 ? '<button type="button" data-pup="' + i + '|' + k + '"' + (k ? '' : ' disabled') + '>▲</button><button type="button" data-pdn="' + i + '|' + k + '"' + (k < c.sites.length - 1 ? '' : ' disabled') + '>▼</button>' : '') + (c.fixed ? '' : '<button type="button" class="pa-x" data-px="' + i + '|' + k + '" title="이 호차에서 빼기">✕</button>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
             }).join('');
@@ -348,7 +440,7 @@
               out.forEach(function (x) {
                 if (x.to === 'new') { plan.push(advCluster([x.s], { locked: true, fixed: false, order: plan.length })); return; }
                 var tgt = plan.filter(function (c) { return c.id === x.to; })[0];
-                if (tgt) { tgt.sites.push(x.s); tgt.manual = true; return; }
+                if (tgt) { tgt.sites = advJoin(tgt.sites.concat([x.s])); tgt.manual = true; return; }
                 fresh.push(advCluster([x.s]));
               });
               if (fresh.length) {
